@@ -10,13 +10,16 @@ from database.models import (
     Playlist as DBPlaylist, t_swipe, t_review, t_playlist_media,
 )
 from datetime import date
-from sqlalchemy import delete, exists, func, select
+from sqlalchemy import case, delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import selectinload
 from utils.background_save import save_in_background
 
 import logging
 logger = logging.getLogger(__name__)
+
+SWIPE_POPULARITY_TIERS = (70, 30)
+SWIPE_MIN_POPULARITY = 10
 
 def _parse_date(s: str | None) -> date | None:
     try:
@@ -215,7 +218,7 @@ class MovieRepository(IMovieRepository):
 
         try:
             with SessionLocal() as session:
-                query = session.query(DBMovie).filter(DBMovie.popularity >= 70)
+                query = session.query(DBMovie).filter(DBMovie.popularity >= SWIPE_MIN_POPULARITY)
                 if not include_adult:
                     query = query.filter((DBMovie.adult == False) | (DBMovie.adult == None))
                 if user_id is not None:
@@ -230,7 +233,11 @@ class MovieRepository(IMovieRepository):
                             t_playlist_media.c.movie_id == DBMovie.id,
                         ),
                     )
-                results = query.order_by(func.random()).limit(count).all()
+                popularity_tier = case(
+                    *((DBMovie.popularity >= threshold, rank) for rank, threshold in enumerate(SWIPE_POPULARITY_TIERS)),
+                    else_=len(SWIPE_POPULARITY_TIERS),
+                )
+                results = query.order_by(popularity_tier, func.random()).limit(count).all()
                 for result in results:
                     movies.append(MovieListItem(
                         id=result.id,
