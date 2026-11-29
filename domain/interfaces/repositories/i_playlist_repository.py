@@ -1,5 +1,5 @@
 from typing import Optional, List, Protocol
-from fastapi import UploadFile, File
+from fastapi import UploadFile
 
 
 from domain.models.movie import MediaItem

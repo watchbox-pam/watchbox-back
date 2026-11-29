@@ -1,8 +1,10 @@
 import datetime
+import logging
 from typing import Optional, List
 import uuid
 import pandas as pd
 import zipfile
+from fastapi import HTTPException
 
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.models.playlist import Playlist
@@ -17,6 +19,9 @@ from sqlalchemy import select, insert, delete, update, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from utils.tmdb_service import call_tmdb_api
 from domain.models.playlist import ImportProvider
+from utils.read_zip_file_safely import read_zip_member_safely
+from sqlalchemy import or_, func
+logger = logging.getLogger(__name__)
 
 class PlaylistRepository(IPlaylistRepository):
     def create_playlist(self, playlist: Playlist) -> bool:
@@ -307,78 +312,97 @@ class PlaylistRepository(IPlaylistRepository):
 
     def add_file_to_watchlist(self, user_id, file, import_id) -> bool:
         try:
+            MAX_ROWS = 5_000
             movie_names = []
+
+            def read_csv_column(source, column_index):
+                try:
+                    return pd.read_csv(source, usecols=[column_index], skiprows=1, nrows=MAX_ROWS + 1)
+                except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError, ValueError) as e:
+                    raise HTTPException(status_code=400, detail="Le fichier CSV est illisible.") from e
 
             match import_id:
                 case ImportProvider.LETTERBOXD.value:
                     if file.content_type != "application/zip":
-                        raise Exception("Le fichier doit être un fichier zip pour l'import Letterboxd.")
-                    with zipfile.ZipFile(file.file) as z:
-                        # look for file "watched.csv" in the zip
-                        if "watched.csv" in z.namelist():
-                            with z.open("watched.csv") as f:
-                                extracted_data = pd.read_csv(f, usecols=[1], skiprows=1)
-                                movie_names = (
-                                    extracted_data.iloc[:, 0]
-                                    .str.replace("\xa0", " ", regex=False)
-                                    .str.strip()
-                                )
-                        else:
-                            raise Exception("Le fichier zip ne contient pas 'watched.csv'.")
+                        raise HTTPException(status_code=400, detail="Le fichier doit être un fichier zip pour l'import Letterboxd.")
+                    try:
+                        with zipfile.ZipFile(file.file) as z:
+                            buf = read_zip_member_safely(z, "watched.csv")   # raises 400 if missing/too big/suspicious
+                            extracted_data = read_csv_column(buf, 1)
+                    except zipfile.BadZipFile as e:
+                        raise HTTPException(status_code=400, detail="Le fichier zip est invalide.") from e
 
-                case ImportProvider.NETFLIX.value:   
-                    if file.content_type != "text/comma-separated-values":
-                        raise Exception("Le fichier doit être un fichier CSV pour l'import Netflix.")
-                    extracted_data = pd.read_csv(file.file, usecols=[0], skiprows=1)
+                    if len(extracted_data) > MAX_ROWS:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Le fichier CSV contient trop de lignes. Maximum autorisé : {MAX_ROWS}.",
+                        )
+
                     movie_names = (
                         extracted_data.iloc[:, 0]
                         .str.replace("\xa0", " ", regex=False)
                         .str.strip()
                     )
-                    movie_names = [name for name in movie_names.tolist() if name]
+
+                case ImportProvider.NETFLIX.value:
+                    mimeTypes = ["text/comma-separated-values", "text/csv"]
+                    if file.content_type not in mimeTypes:
+                        raise HTTPException(status_code=400, detail="Le fichier doit être un fichier CSV pour l'import Netflix.")
+                    extracted_data = read_csv_column(file.file, 0)
+                    movie_names = (
+                        extracted_data.iloc[:, 0]
+                        .str.replace("\xa0", " ", regex=False)
+                        .str.strip()
+                    )
+                    movie_names = [name for name in movie_names.tolist() if name]     
+
+                case _:
+                    raise HTTPException(status_code=400, detail="Import ID invalide.")
+
+            names = list({n.lower() for n in movie_names})
             
             with SessionLocal() as session:
 
-                # Get the watchlist playlist for the current user
-                watchlist_playlist = session.query(DBPlaylist).filter(
+                playlist = session.query(DBPlaylist).filter(
                     DBPlaylist.user_id == user_id,
-                    DBPlaylist.title == "Watchlist"
+                    DBPlaylist.title == "Watchlist",
                 ).first()
 
-                if not watchlist_playlist:
-                    raise Exception("Watchlist playlist not found for the current user.")
+                if not playlist:
+                    raise HTTPException(status_code=400, detail="Watchlist playlist not found for the current user.")
 
-                movie_ids = []
-                for movie_name in movie_names:
-                    # Search for the movie in the database
-                    movie = session.query(DBMovie).filter(
-                        (DBMovie.title.ilike(f"%{movie_name}%")) |
-                        (DBMovie.original_title.ilike(f"%{movie_name}%"))
-                    ).first()
+                # One query: exact, case-insensitive match on title or original title
+                movie_ids = [
+                    row.id
+                    for row in session.query(DBMovie.id).filter(
+                        or_(
+                            func.lower(DBMovie.title).in_(names),
+                            func.lower(DBMovie.original_title).in_(names),
+                        )
+                    )
+                ]
 
-                    if movie:
-                        movie_ids.append(movie.id)
-                    """ else:
-                        # If the movie is not found, you can choose to log it or handle it as needed
-                        print(f"Not found movie '{movie_name}' in the database.") """
-
-                # Add the found movie IDs to the watchlist playlist
-                for movie_id in movie_ids:
+                # One insert for all matches
+                if movie_ids:
+                    now = datetime.datetime.now()
                     session.execute(
-                        pg_insert(t_playlist_media).values(
-                            playlist_id=watchlist_playlist.id,
-                            movie_id=movie_id,
-                            add_date=datetime.datetime.now()
-                        ).on_conflict_do_nothing(
+                        pg_insert(t_playlist_media)
+                        .values([
+                            {"playlist_id": playlist.id, "movie_id": mid, "add_date": now}
+                            for mid in movie_ids
+                        ])
+                        .on_conflict_do_nothing(
                             index_elements=["playlist_id", "movie_id"],
-                            index_where=text("movie_id IS NOT NULL")
+                            index_where=text("movie_id IS NOT NULL"),
                         )
                     )
 
                 session.commit()
 
                 return True
-        except Exception as e:
-            print(e)
-
-        return False
+            
+        except HTTPException:
+            raise
+        except Exception:
+            logger.exception("Erreur lors de l'import du fichier dans la watchlist.")
+            return False

@@ -9,7 +9,7 @@ from typing import Optional, List
 from datetime import datetime
 
 from fastapi import HTTPException
-from fastapi import UploadFile, File
+from fastapi import UploadFile
 
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.models.movie import MediaItem
