@@ -340,6 +340,7 @@ class PlaylistRepository(IPlaylistRepository):
 
                     movie_names = (
                         extracted_data.iloc[:, 0]
+                        .dropna()
                         .str.replace("\xa0", " ", regex=False)
                         .str.strip()
                     )
@@ -351,6 +352,7 @@ class PlaylistRepository(IPlaylistRepository):
                     extracted_data = read_csv_column(file.file, 0)
                     movie_names = (
                         extracted_data.iloc[:, 0]
+                        .dropna()
                         .str.replace("\xa0", " ", regex=False)
                         .str.strip()
                     )
