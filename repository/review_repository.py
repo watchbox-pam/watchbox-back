@@ -28,7 +28,7 @@ class ReviewRepository(IReviewRepository):
                 index_elements=["user_id", "movie_id"],
                 index_where=t_review.c.movie_id.isnot(None),
                 set_={
-                    "rating": stmt.excluded.rating,
+                    "rating": func.coalesce(stmt.excluded.rating, t_review.c.rating),
                     "comment": func.coalesce(stmt.excluded.comment, t_review.c.comment),
                     "has_spoiler_warning": case((new_comment, stmt.excluded.has_spoiler_warning),
                                                 else_=t_review.c.has_spoiler_warning),

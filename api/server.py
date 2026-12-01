@@ -58,9 +58,8 @@ def _prewarm_quiz():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("Entraînement initial du modèle ML...")
-    _train_and_refresh()
-    print("Modèle prêt !")
+    refresh_ml()
+    threading.Thread(target=_train_and_refresh, daemon=True).start()
     threading.Thread(target=_prewarm_quiz, daemon=True).start()
     scheduler.add_job(_train_and_refresh, 'cron', hour=3)
     scheduler.start()
