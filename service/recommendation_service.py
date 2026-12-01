@@ -22,7 +22,7 @@ VARIETY_SHARPNESS = 3
 
 def _today() -> date:
     return date.today()
-EMOTION_WEIGHT = 0.3
+EMOTION_WEIGHT = 0.2
 NOSTALGIA_AGE_RANGE = (5, 15)
 NOSTALGIA_FADE_YEARS = 5
 
@@ -42,7 +42,7 @@ class RecommendationService(IRecommendationService):
         elif rating_count < 20:
             return (0.30, 0.30, 0.40)
         else:
-            return (0.45, 0.35, 0.20)
+            return (0.30, 0.60, 0.10)
 
     def _normalize(self, medias: List[MovieRecommendation]) -> dict:
         if not medias:
