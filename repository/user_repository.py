@@ -58,7 +58,6 @@ class UserRepository(IUserRepository):
         try:
             with SessionLocal() as session:
                 result = session.query(DBUser).filter(DBUser.username == username).first()
-
                 if result is not None:
                     user = DBUser(
                         id=result.id,
@@ -72,14 +71,14 @@ class UserRepository(IUserRepository):
                         last_connection=result.last_connection,
                         created_at=result.created_at,
                         salt=result.salt,
-                        country=result.country,
+                        country_iso=result.country,
                         profile_picture_path=result.profile_picture_path,
                         banner_path=result.banner_path,
                         is_verified=result.is_verified,
                         password_reset_token=result.password_reset_token,
                         verification_code=result.verification_code,
                         verification_code_token=result.verification_code_token,
-                        country_=result.country_,
+                        country=result.country,
                         playlist=result.playlist
                     )
         except Exception as e:
@@ -107,14 +106,14 @@ class UserRepository(IUserRepository):
                         last_connection=result.last_connection,
                         created_at=result.created_at,
                         salt=result.salt,
-                        country=result.country,
+                        country_iso=result.country,
                         profile_picture_path=result.profile_picture_path,
                         banner_path=result.banner_path,
                         is_verified=result.is_verified,
                         password_reset_token=result.password_reset_token,
                         verification_code=result.verification_code,
                         verification_code_token=result.verification_code_token,
-                        country_=result.country_,
+                        country=result.country,
                         playlist=result.playlist
                     )
 
@@ -129,32 +128,6 @@ class UserRepository(IUserRepository):
         try:
             with SessionLocal() as session:
                 return session.query(DBUser).filter(DBUser.id == id).first()
-
-                if result is not None:
-                    user = DBUser(
-                        id=result.id,
-                        username=result.username,
-                        email=result.email,
-                        password=result.password,
-                        birthdate=result.birthdate,
-                        is_private=result.is_private,
-                        history_private=result.history_private,
-                        adult_content=result.adult_content,
-                        last_connection=result.last_connection,
-                        created_at=result.created_at,
-                        salt=result.salt,
-                        country=result.country,
-                        profile_picture_path=result.profile_picture_path,
-                        banner_path=result.banner_path,
-                        is_verified=result.is_verified,
-                        password_reset_token=result.password_reset_token,
-                        verification_code=result.verification_code,
-                        verification_code_token=result.verification_code_token,
-                        country_=result.country_,
-                        playlist=result.playlist,
-                        following=result.following,
-                        followers=result.followers
-                    )
 
         except Exception as e:
             print(e)
@@ -296,6 +269,17 @@ class UserRepository(IUserRepository):
                 session.execute(execution_stmt)
                 session.commit()
             return True
+        except Exception as e:
+            print("An error occured in repository : " + str(e))
+            return False
+
+
+    def get_user_relations(self, current_user_id: str) -> []:
+        try:
+            relations = []
+            with SessionLocal() as session:
+                relations = session.query(t_follower).filter(t_follower.c.sender_id == current_user_id or t_follower.c.receiver_id == current_user_id)
+            return relations
         except Exception as e:
             print("An error occured in repository : " + str(e))
             return False

@@ -20,7 +20,7 @@ class Country(Base):
     name: Mapped[str] = mapped_column(String, nullable=False)
     exists: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('true'))
 
-    user: Mapped[list['User']] = relationship('User', back_populates='country_')
+    user: Mapped[list['User']] = relationship('User', back_populates='country')
 
 
 class CreditType(Base):
@@ -362,14 +362,14 @@ class User(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=text('now()'))
     salt: Mapped[str] = mapped_column(String(32), nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text('false'))
-    country: Mapped[Optional[str]] = mapped_column(String)
+    country_iso: Mapped[Optional[str]] = mapped_column('country', String)
     profile_picture_path: Mapped[Optional[str]] = mapped_column(String(256), comment="Chemin vers l'image de profil de l'utilisateur")
     banner_path: Mapped[Optional[str]] = mapped_column(String(256), comment="Chemin vers la bannière de l'utilisateur")
     password_reset_token: Mapped[Optional[str]] = mapped_column(String)
     verification_code: Mapped[Optional[str]] = mapped_column(String)
     verification_code_token: Mapped[Optional[str]] = mapped_column(String)
 
-    country_: Mapped[Optional['Country']] = relationship('Country', back_populates='user')
+    country: Mapped[Optional['Country']] = relationship('Country', back_populates='user', lazy='joined')
     playlist: Mapped[list['Playlist']] = relationship('Playlist', back_populates='user', cascade='all, delete-orphan')
 
     following: Mapped[list['User']] = relationship(
