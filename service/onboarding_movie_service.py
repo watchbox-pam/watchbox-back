@@ -4,10 +4,11 @@ from typing import Any, Dict, List, Optional
 
 from domain.interfaces.repositories.i_onboarding_movie_repository import IOnboardingMovieRepository
 from domain.interfaces.repositories.i_user_provider_repository import IUserProviderRepository
+from domain.interfaces.services.i_onboarding_movie_service import IOnboardingMovieService
 from domain.models.movie_list_item import MovieListItem
 
 
-class OnboardingMovieService:
+class OnboardingMovieService(IOnboardingMovieService):
     """Sélection des films proposés au swipe d'onboarding."""
 
     POOL_SIZE = 200        # on pioche parmi les films les plus populaires

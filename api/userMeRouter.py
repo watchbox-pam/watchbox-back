@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.auth.verify_auth_token import check_jwt_token, get_adult_content
+from domain.interfaces.services.i_onboarding_movie_service import IOnboardingMovieService
 from domain.interfaces.services.i_user_provider_service import IUserProviderService
 from domain.models.providerErrors import InvalidProviderError, ProviderCatalogUnavailableError
 from repository.onboarding_movie_repository import OnboardingMovieRepository
@@ -22,7 +23,7 @@ def get_user_provider_service() -> IUserProviderService:
     return UserProviderService(UserProviderRepository(), ProviderRepository())
 
 
-def get_onboarding_movie_service() -> OnboardingMovieService:
+def get_onboarding_movie_service() -> IOnboardingMovieService:
     return OnboardingMovieService(OnboardingMovieRepository(), UserProviderRepository())
 
 
@@ -78,7 +79,7 @@ def get_my_onboarding_movies(
     count: int = Query(default=15, ge=1, le=30),
     user_id: str = Depends(check_jwt_token),
     include_adult: bool = Depends(get_adult_content),
-    service: OnboardingMovieService = Depends(get_onboarding_movie_service)
+    service: IOnboardingMovieService = Depends(get_onboarding_movie_service)
 ):
     """
     Films à swiper pendant l'onboarding : populaires, variés en genres,
