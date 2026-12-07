@@ -1,11 +1,7 @@
 """review unique user movie
 
-Une seule review par (utilisateur, film). Les doublons existants (requêtes simultanées,
-re-notations d'avant le 19/06) sont fusionnés : on garde la note la plus récente, et le
-commentaire le plus récent du groupe si la review gardée n'en a pas.
-
 Revision ID: dc145e6e1bf1
-Revises: d4f8b2c6e1a3
+Revises: e5a7c3f90b12
 Create Date: 2026-11-17 21:05:59.349875
 
 """
@@ -16,7 +12,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'dc145e6e1bf1'
-down_revision: Union[str, Sequence[str], None] = 'd4f8b2c6e1a3'
+down_revision: Union[str, Sequence[str], None] = 'e5a7c3f90b12'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
