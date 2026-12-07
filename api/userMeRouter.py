@@ -14,6 +14,9 @@ from service.user_provider_service import UserProviderService
 
 user_me_router = APIRouter(prefix="/users/me", tags=["Users"])
 
+# Handlers en "def" (pas "async def") : services et repositories synchrones (SQLAlchemy, requests vers TMDB).
+# FastAPI les exécute dans un threadpool, sans bloquer la boucle d'événements.
+
 
 def get_user_provider_service() -> IUserProviderService:
     return UserProviderService(UserProviderRepository(), ProviderRepository())
@@ -28,7 +31,7 @@ class UpdateUserProvidersRequest(BaseModel):
 
 
 @user_me_router.get("/providers")
-async def get_my_providers(
+def get_my_providers(
     user_id: str = Depends(check_jwt_token),
     service: IUserProviderService = Depends(get_user_provider_service)
 ):
@@ -37,7 +40,7 @@ async def get_my_providers(
 
 
 @user_me_router.put("/providers")
-async def update_my_providers(
+def update_my_providers(
     request: UpdateUserProvidersRequest,
     user_id: str = Depends(check_jwt_token),
     service: IUserProviderService = Depends(get_user_provider_service)
@@ -52,7 +55,7 @@ async def update_my_providers(
 
 
 @user_me_router.get("/onboarding")
-async def get_my_onboarding(
+def get_my_onboarding(
     user_id: str = Depends(check_jwt_token),
     service: IUserProviderService = Depends(get_user_provider_service)
 ):
@@ -61,7 +64,7 @@ async def get_my_onboarding(
 
 
 @user_me_router.post("/onboarding/complete")
-async def complete_my_onboarding(
+def complete_my_onboarding(
     user_id: str = Depends(check_jwt_token),
     service: IUserProviderService = Depends(get_user_provider_service)
 ):
@@ -71,7 +74,7 @@ async def complete_my_onboarding(
 
 
 @user_me_router.get("/onboarding/movies")
-async def get_my_onboarding_movies(
+def get_my_onboarding_movies(
     count: int = Query(default=15, ge=1, le=30),
     user_id: str = Depends(check_jwt_token),
     include_adult: bool = Depends(get_adult_content),
