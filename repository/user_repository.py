@@ -84,7 +84,8 @@ class UserRepository(IUserRepository):
                         verification_code=result.verification_code,
                         verification_code_token=result.verification_code_token,
                         country=result.country,
-                        playlist=result.playlist
+                        playlist=result.playlist,
+                        onboarding_completed_at=result.onboarding_completed_at,
                     )
         except Exception as e:
             print(e)
@@ -119,7 +120,8 @@ class UserRepository(IUserRepository):
                         verification_code=result.verification_code,
                         verification_code_token=result.verification_code_token,
                         country=result.country,
-                        playlist=result.playlist
+                        playlist=result.playlist,
+                        onboarding_completed_at=result.onboarding_completed_at
                     )
 
         except Exception as e:
@@ -132,6 +134,32 @@ class UserRepository(IUserRepository):
         user: Optional[DBUser] = None
         try:
             with SessionLocal() as session:
+                result = session.query(DBUser).filter(DBUser.id == id).first()
+
+                if result is not None:
+                    user = DBUser(
+                        id=result.id,
+                        username=result.username,
+                        email=result.email,
+                        password=result.password,
+                        birthdate=result.birthdate,
+                        is_private=result.is_private,
+                        history_private=result.history_private,
+                        adult_content=result.adult_content,
+                        last_connection=result.last_connection,
+                        created_at=result.created_at,
+                        salt=result.salt,
+                        country_iso=result.country,
+                        profile_picture_path=result.profile_picture_path,
+                        banner_path=result.banner_path,
+                        is_verified=result.is_verified,
+                        password_reset_token=result.password_reset_token,
+                        verification_code=result.verification_code,
+                        verification_code_token=result.verification_code_token,
+                        country=result.country,
+                        playlist=result.playlist,
+                        onboarding_completed_at=result.onboarding_completed_at
+                    )
                 return session.query(DBUser).filter(DBUser.id == id).first()
 
         except Exception as e:
