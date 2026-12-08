@@ -60,7 +60,7 @@ def get_user_by_id(id: str) -> Optional[User]:
                     last_connection=result.last_connection,
                     created_at=result.created_at,
                     salt=result.salt,
-                    country_iso=result.country,
+                    country_iso=result.country_iso,
                     profile_picture_path=result.profile_picture_path,
                     banner_path=result.banner_path,
                     is_verified=result.is_verified,

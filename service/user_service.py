@@ -3,6 +3,8 @@ import random
 import re
 import unicodedata
 import uuid
+from starlette.exceptions import HTTPException
+
 from dotenv import load_dotenv
 from hashlib import sha256
 from typing import Callable, Optional
@@ -238,13 +240,13 @@ class UserService(IUserService):
     def follow_user(self, user_id: str, id_to_follow: str) -> bool:
 
         if not is_valid_uuid(id_to_follow):
-            raise("Cet id n'est pas un uuid valide")
+            raise HTTPException(status_code=400, detail="Cet id n'est pas un uuid valide")
 
         if not self.repository.get_user_by_id(id_to_follow):
-            raise("Cet utilisateur n'existe pas")
+            raise HTTPException(status_code=404, detail="Cet utilisateur n'existe pas")
 
         if user_id == id_to_follow:
-            raise("Vous ne pouvez pas vous suivre vous même")
+            raise HTTPException(status_code=400, detail="Vous ne pouvez pas vous suivre vous même")
 
         return self.repository.follow_user(user_id, id_to_follow)
 

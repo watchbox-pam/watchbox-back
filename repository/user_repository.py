@@ -283,15 +283,6 @@ class UserRepository(IUserRepository):
     def follow_user(self, current_user_id: str, user_id_to_follow: str) -> bool:
         try:
             with SessionLocal() as session:
-                user_to_follow_exists = select(
-                    exists().where(
-                        DBUser.id == user_id_to_follow
-                    )
-                )
-
-                if not user_to_follow_exists:
-                    raise("L'utilisateur n'existe pas")
-
                 stmt_exists = select(
                     exists().where(
                         DBFollower.sender_id == current_user_id,
@@ -313,7 +304,7 @@ class UserRepository(IUserRepository):
             return True
         except Exception as e:
             print("An error occured in repository : " + str(e))
-            return False
+            raise e
 
 
     # def get_user_relations(self, current_user_id: str) -> []:
