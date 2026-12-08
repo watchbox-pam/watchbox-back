@@ -60,8 +60,9 @@ class AdminUserRepository(IAdminUserRepository):
 
             # Il faut renseigner la relation country_ avec le vrai pays :
             # si on passe country_=None, SQLAlchemy vide aussi la colonne country à l'enregistrement
-            country = data.get("country")
-            country_row = session.get(DBCountry, country) if country else None
+            data = dict(data)
+            country_code = data.pop("country", None)
+            country_row = session.get(DBCountry, country_code) if country_code else None
 
             user = DBUser(
                 **data,
@@ -71,7 +72,8 @@ class AdminUserRepository(IAdminUserRepository):
                 password_reset_token=None,
                 verification_code=None,
                 verification_code_token=None,
-                country_=country_row,
+                country_iso=country_code,
+                country=country_row,
                 playlist=[],
             )
 

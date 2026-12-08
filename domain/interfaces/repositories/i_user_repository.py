@@ -58,3 +58,7 @@ class IUserRepository(Protocol):
 
     def update_last_connection(self, user_id: str) -> None:
         ...
+
+
+    def follow_user(self, current_user_id: str, user_id_to_follow: str) -> bool:
+        ...

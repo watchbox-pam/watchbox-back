@@ -3,6 +3,8 @@ from typing import Optional
 
 from sqlalchemy import false, func
 
+from sqlalchemy import select, exists, delete, insert, or_
+
 from database.db import SessionLocal
 from database.models import Country as DBCountry
 from database.models import User as DBUser
@@ -12,6 +14,7 @@ from domain.models.user import User
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
 from domain.models.userVerification import UserVerification
+from database.models import Follower as DBFollower
 
 class UserRepository(IUserRepository):
     def create_user(self, user: UserSignup, password_reset_token: str, verification_code: str, verification_code_token: str) -> bool:
@@ -30,7 +33,7 @@ class UserRepository(IUserRepository):
                     password=user.password,
                     salt=user.salt,
                     birthdate=user.birthdate,
-                    country=user.country,
+                    country_iso=user.country,
                     profile_picture_path="default.png",
                     banner_path="default.png",
                     is_private=False,
@@ -42,7 +45,7 @@ class UserRepository(IUserRepository):
                     password_reset_token=password_reset_token,
                     verification_code=verification_code,
                     verification_code_token=verification_code_token,
-                    country_=country_row,
+                    country=country_row,
                     playlist=[]
                 )
                 session.add(new_user)
@@ -60,7 +63,6 @@ class UserRepository(IUserRepository):
         try:
             with SessionLocal() as session:
                 result = session.query(DBUser).filter(DBUser.username == username).first()
-
                 if result is not None:
                     user = DBUser(
                         id=result.id,
@@ -74,16 +76,16 @@ class UserRepository(IUserRepository):
                         last_connection=result.last_connection,
                         created_at=result.created_at,
                         salt=result.salt,
-                        country=result.country,
+                        country_iso=result.country_iso,
                         profile_picture_path=result.profile_picture_path,
                         banner_path=result.banner_path,
                         is_verified=result.is_verified,
                         password_reset_token=result.password_reset_token,
                         verification_code=result.verification_code,
                         verification_code_token=result.verification_code_token,
-                        country_=result.country_,
+                        country=result.country,
                         playlist=result.playlist,
-                        onboarding_completed_at=result.onboarding_completed_at
+                        onboarding_completed_at=result.onboarding_completed_at,
                     )
         except Exception as e:
             print(e)
@@ -110,14 +112,14 @@ class UserRepository(IUserRepository):
                         last_connection=result.last_connection,
                         created_at=result.created_at,
                         salt=result.salt,
-                        country=result.country,
+                        country_iso=result.country_iso,
                         profile_picture_path=result.profile_picture_path,
                         banner_path=result.banner_path,
                         is_verified=result.is_verified,
                         password_reset_token=result.password_reset_token,
                         verification_code=result.verification_code,
                         verification_code_token=result.verification_code_token,
-                        country_=result.country_,
+                        country=result.country,
                         playlist=result.playlist,
                         onboarding_completed_at=result.onboarding_completed_at
                     )
@@ -147,14 +149,14 @@ class UserRepository(IUserRepository):
                         last_connection=result.last_connection,
                         created_at=result.created_at,
                         salt=result.salt,
-                        country=result.country,
+                        country_iso=result.country_iso,
                         profile_picture_path=result.profile_picture_path,
                         banner_path=result.banner_path,
                         is_verified=result.is_verified,
                         password_reset_token=result.password_reset_token,
                         verification_code=result.verification_code,
                         verification_code_token=result.verification_code_token,
-                        country_=result.country_,
+                        country=result.country,
                         playlist=result.playlist,
                         onboarding_completed_at=result.onboarding_completed_at
                     )
@@ -277,6 +279,47 @@ class UserRepository(IUserRepository):
             return ""
 
 
+    def follow_user(self, current_user_id: str, user_id_to_follow: str) -> bool:
+        try:
+            with SessionLocal() as session:
+                stmt_exists = select(
+                    exists().where(
+                        DBFollower.sender_id == current_user_id,
+                        DBFollower.receiver_id == user_id_to_follow
+                    )
+                )
+                is_following = session.execute(stmt_exists).scalar()
+
+                if is_following:
+                    execution_stmt = delete(DBFollower).where(
+                        DBFollower.sender_id == current_user_id,
+                        DBFollower.receiver_id == user_id_to_follow,
+                    )
+                else:
+                    execution_stmt = insert(DBFollower).values(sender_id=current_user_id, receiver_id=user_id_to_follow)
+
+                session.execute(execution_stmt)
+                session.commit()
+            return True
+        except Exception as e:
+            print("An error occured in repository : " + str(e))
+            raise e
+
+
+    # def get_user_relations(self, current_user_id: str) -> []:
+    #     try:
+    #         with SessionLocal() as session:
+    #             relations = session.scalars(
+    #                 select(DBFollower).where(
+    #                     or_(DBFollower.sender_id == current_user_id, DBFollower.receiver_id == current_user_id)
+    #                 )
+    #             ).all()
+    #         return relations
+    #     except Exception as e:
+    #         print("An error occured in repository : " + str(e))
+    #         return False
+
+
     # ---------- Connexion via un fournisseur externe (Google, Apple) ----------
 
     def get_user_by_provider_identity(self, provider: str, provider_user_id: str) -> Optional[DBUser]:
@@ -333,7 +376,7 @@ class UserRepository(IUserRepository):
                     password=None,
                     salt=None,
                     birthdate=birthdate,
-                    country=country,
+                    country_iso=country,
                     profile_picture_path="default.png",
                     banner_path="default.png",
                     is_private=False,
@@ -345,7 +388,7 @@ class UserRepository(IUserRepository):
                     password_reset_token=password_reset_token,
                     verification_code=None,
                     verification_code_token=None,
-                    country_=country_row,
+                    country=country_row,
                     playlist=[]
                 )
                 session.add(new_user)

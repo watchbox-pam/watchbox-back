@@ -50,3 +50,7 @@ class IUserService(Protocol):
 
     def register_with_google(self, registration: GoogleRegistration) -> dict:
         ...
+
+
+    def follow_user(self, user_id: str, id_to_follow: str) -> bool:
+        ...

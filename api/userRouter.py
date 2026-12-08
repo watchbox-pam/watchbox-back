@@ -102,7 +102,7 @@ async def get_user_by_id(user_id: str, service: IUserService = Depends(get_user_
                 "id": user.id,
                 "username": user.username,
                 "email": user.email,
-                "country": user.country,
+                "country": user.country_iso,
                 "profile_picture_path": user.profile_picture_path,
                 "banner_path": user.banner_path,
                 "is_private": user.is_private,
@@ -218,3 +218,26 @@ async def get_reset_password_token(user_id: str = Depends(check_jwt_token), serv
         return result
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+class UserIdToFollow(BaseModel):
+    userId: str
+
+@user_router.post("/follow")
+async def follow_user(user_id_to_follow: UserIdToFollow,
+                      current_user_id: str = Depends(check_jwt_token),
+                      service: IUserService = Depends(get_user_service)):
+    try:
+        result = service.follow_user(current_user_id, user_id_to_follow.userId)
+        if not result:
+            raise Exception("An error occured while following the user")
+        return result
+    except HTTPException as error:
+        raise error
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+# @user_router.get("/{user_id}/relations")
+# async def get_user_relations():
+#     pass
