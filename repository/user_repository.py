@@ -160,7 +160,6 @@ class UserRepository(IUserRepository):
                         playlist=result.playlist,
                         onboarding_completed_at=result.onboarding_completed_at
                     )
-                return session.query(DBUser).filter(DBUser.id == id).first()
 
         except Exception as e:
             print(e)

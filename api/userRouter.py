@@ -232,6 +232,8 @@ async def follow_user(user_id_to_follow: UserIdToFollow,
         if not result:
             raise Exception("An error occured while following the user")
         return result
+    except HTTPException as error:
+        raise error
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
 
