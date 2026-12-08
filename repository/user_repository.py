@@ -3,7 +3,7 @@ from typing import Optional
 
 from sqlalchemy import false, func
 
-from sqlalchemy import select, exists, delete, insert
+from sqlalchemy import select, exists, delete, insert, or_
 
 from database.db import SessionLocal
 from database.models import Country as DBCountry
@@ -14,7 +14,7 @@ from domain.models.user import User
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
 from domain.models.userVerification import UserVerification
-from database.models import t_follower
+from database.models import Follower as DBFollower
 
 class UserRepository(IUserRepository):
     def create_user(self, user: UserSignup, password_reset_token: str, verification_code: str, verification_code_token: str) -> bool:
@@ -285,19 +285,19 @@ class UserRepository(IUserRepository):
             with SessionLocal() as session:
                 stmt_exists = select(
                     exists().where(
-                        t_follower.c.sender_id == current_user_id,
-                        t_follower.c.receiver_id == user_id_to_follow
+                        DBFollower.sender_id == current_user_id,
+                        DBFollower.receiver_id == user_id_to_follow
                     )
                 )
                 is_following = session.execute(stmt_exists).scalar()
 
                 if is_following:
-                    execution_stmt = delete(t_follower).where(
-                        t_follower.c.sender_id == current_user_id,
-                        t_follower.c.receiver_id == user_id_to_follow,
+                    execution_stmt = delete(DBFollower).where(
+                        DBFollower.sender_id == current_user_id,
+                        DBFollower.receiver_id == user_id_to_follow,
                     )
                 else:
-                    execution_stmt = insert(t_follower).values(sender_id=current_user_id, receiver_id=user_id_to_follow)
+                    execution_stmt = insert(DBFollower).values(sender_id=current_user_id, receiver_id=user_id_to_follow)
 
                 session.execute(execution_stmt)
                 session.commit()
@@ -309,9 +309,12 @@ class UserRepository(IUserRepository):
 
     def get_user_relations(self, current_user_id: str) -> []:
         try:
-            relations = []
             with SessionLocal() as session:
-                relations = session.query(t_follower).filter(t_follower.c.sender_id == current_user_id or t_follower.c.receiver_id == current_user_id)
+                relations = session.scalars(
+                    select(DBFollower).where(
+                        or_(DBFollower.sender_id == current_user_id, DBFollower.receiver_id == current_user_id)
+                    )
+                ).all()
             return relations
         except Exception as e:
             print("An error occured in repository : " + str(e))

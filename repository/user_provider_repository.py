@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from database.db import SessionLocal
 from database.models import MediaProvider as DBMediaProvider
 from database.models import User as DBUser
-from database.models import t_user_media_provider
+from database.models import UserMediaProvider as DBUserMediaProvider
 from domain.interfaces.repositories.i_user_provider_repository import IUserProviderRepository
 
 
@@ -16,8 +16,8 @@ class UserProviderRepository(IUserProviderRepository):
         with SessionLocal() as session:
             rows = session.execute(
                 select(DBMediaProvider.id, DBMediaProvider.name, DBMediaProvider.logo)
-                .join(t_user_media_provider, t_user_media_provider.c.media_provider_id == DBMediaProvider.id)
-                .where(t_user_media_provider.c.user_id == user_id)
+                .join(DBUserMediaProvider, DBUserMediaProvider.media_provider_id == DBMediaProvider.id)
+                .where(DBUserMediaProvider.user_id == user_id)
                 .order_by(DBMediaProvider.display_priority.asc().nulls_last(), DBMediaProvider.name)
             ).all()
         return [{"id": row.id, "name": row.name, "logo_path": row.logo} for row in rows]
@@ -28,7 +28,7 @@ class UserProviderRepository(IUserProviderRepository):
             if providers:
                 # media_provider.id = id TMDB : on ajoute au catalogue les plateformes qui n'y sont pas encore
                 session.execute(
-                    pg_insert(DBMediaProvider.__table__)
+                    pg_insert(DBMediaProvider)
                     .values([
                         {
                             "id": p["id"],
@@ -41,11 +41,11 @@ class UserProviderRepository(IUserProviderRepository):
                     .on_conflict_do_nothing(index_elements=["id"])
                 )
 
-            session.execute(delete(t_user_media_provider).where(t_user_media_provider.c.user_id == user_id))
+            session.execute(delete(DBUserMediaProvider).where(DBUserMediaProvider.user_id == user_id))
 
             if providers:
                 session.execute(
-                    insert(t_user_media_provider),
+                    insert(DBUserMediaProvider),
                     [{"user_id": user_id, "media_provider_id": p["id"]} for p in providers]
                 )
 

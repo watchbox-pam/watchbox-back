@@ -1,18 +1,18 @@
 from datetime import datetime
 from typing import List
 
-from sqlalchemy import case, func, literal_column
+from sqlalchemy import case, func, literal_column, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.interfaces.repositories.i_review_repository import IReviewRepository
 from domain.models.review import Review, UserInfo
 from database.db import SessionLocal
-from database.models import t_review, t_ml_training_counter, User as DBUser
+from database.models import MlTrainingCounter as DBMlTrainingCounter, Review as DBReview, User as DBUser
 
 
 class ReviewRepository(IReviewRepository):
     def create_review(self, review: Review) -> bool:
-        stmt = pg_insert(t_review).values(
+        stmt = pg_insert(DBReview).values(
             rating=review.rating,
             comment=review.comment,
             has_spoiler_warning=review.isSpoiler,
@@ -26,12 +26,12 @@ class ReviewRepository(IReviewRepository):
             new_comment = stmt.excluded.comment.isnot(None)
             stmt = stmt.on_conflict_do_update(
                 index_elements=["user_id", "movie_id"],
-                index_where=t_review.c.movie_id.isnot(None),
+                index_where=DBReview.movie_id.isnot(None),
                 set_={
-                    "rating": func.coalesce(stmt.excluded.rating, t_review.c.rating),
-                    "comment": func.coalesce(stmt.excluded.comment, t_review.c.comment),
+                    "rating": func.coalesce(stmt.excluded.rating, DBReview.rating),
+                    "comment": func.coalesce(stmt.excluded.comment, DBReview.comment),
                     "has_spoiler_warning": case((new_comment, stmt.excluded.has_spoiler_warning),
-                                                else_=t_review.c.has_spoiler_warning),
+                                                else_=DBReview.has_spoiler_warning),
                     "created_at": stmt.excluded.created_at,
                 },
             )
@@ -45,15 +45,15 @@ class ReviewRepository(IReviewRepository):
         try:
             with SessionLocal() as session:
                 results = session.query(
-                    t_review.c.id,
-                    t_review.c.rating,
-                    t_review.c.comment,
-                    t_review.c.has_spoiler_warning,
+                    DBReview.id,
+                    DBReview.rating,
+                    DBReview.comment,
+                    DBReview.has_spoiler_warning,
                     DBUser.username,
                     DBUser.profile_picture_path
-                ).join(DBUser, DBUser.id == t_review.c.user_id).filter(
-                    t_review.c.movie_id == media_id,
-                    t_review.c.comment != None
+                ).join(DBUser, DBUser.id == DBReview.user_id).filter(
+                    DBReview.movie_id == media_id,
+                    DBReview.comment != None
                 ).all()
                 if results is not None:
                     for result in results:
@@ -79,9 +79,10 @@ class ReviewRepository(IReviewRepository):
         try:
             with SessionLocal() as session:
                 stmt = (
-                    t_ml_training_counter.update()
-                    .values(new_ratings_count=t_ml_training_counter.c.new_ratings_count + 1)
-                    .returning(t_ml_training_counter.c.new_ratings_count)
+                    update(DBMlTrainingCounter)
+                    .values(new_ratings_count=DBMlTrainingCounter.new_ratings_count + 1)
+                    .returning(DBMlTrainingCounter.new_ratings_count)
+                    .execution_options(synchronize_session=False)
                 )
                 new_count = session.execute(stmt).scalar()
                 session.commit()
@@ -93,10 +94,10 @@ class ReviewRepository(IReviewRepository):
     def reset_counter(self) -> None:
         try:
             with SessionLocal() as session:
-                stmt = t_ml_training_counter.update().values(
+                stmt = update(DBMlTrainingCounter).values(
                     new_ratings_count=0,
                     last_trained_at=func.now(),
-                )
+                ).execution_options(synchronize_session=False)
                 session.execute(stmt)
                 session.commit()
         except Exception as e:
