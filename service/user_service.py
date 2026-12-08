@@ -245,7 +245,7 @@ class UserService(IUserService):
         if not self.repository.get_user_by_id(id_to_follow):
             raise HTTPException(status_code=404, detail="Cet utilisateur n'existe pas")
 
-        if user_id == id_to_follow:
+        if str(user_id) == str(id_to_follow):
             raise HTTPException(status_code=400, detail="Vous ne pouvez pas vous suivre vous même")
 
         return self.repository.follow_user(user_id, id_to_follow)
