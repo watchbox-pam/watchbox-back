@@ -1,0 +1,11 @@
+from typing import Protocol, Optional
+
+from domain.models.tv import PopularTvList
+
+
+class ITvService(Protocol):
+    def find_by_id(self, tv_id: int, include_adult: bool) -> Optional[dict]:
+        ...
+
+    def find_by_time_window(self, time_window: str, page: int, include_adult: bool) -> Optional[PopularTvList]:
+        ...
