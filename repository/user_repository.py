@@ -33,7 +33,7 @@ class UserRepository(IUserRepository):
                     password=user.password,
                     salt=user.salt,
                     birthdate=user.birthdate,
-                    country=user.country,
+                    country_iso=user.country,
                     profile_picture_path="default.png",
                     banner_path="default.png",
                     is_private=False,
@@ -45,7 +45,7 @@ class UserRepository(IUserRepository):
                     password_reset_token=password_reset_token,
                     verification_code=verification_code,
                     verification_code_token=verification_code_token,
-                    country_=country_row,
+                    country=country_row,
                     playlist=[]
                 )
                 session.add(new_user)
@@ -283,6 +283,15 @@ class UserRepository(IUserRepository):
     def follow_user(self, current_user_id: str, user_id_to_follow: str) -> bool:
         try:
             with SessionLocal() as session:
+                user_to_follow_exists = select(
+                    exists().where(
+                        DBUser.id == user_id_to_follow
+                    )
+                )
+
+                if not user_to_follow_exists:
+                    raise("L'utilisateur n'existe pas")
+
                 stmt_exists = select(
                     exists().where(
                         DBFollower.sender_id == current_user_id,
@@ -307,18 +316,18 @@ class UserRepository(IUserRepository):
             return False
 
 
-    def get_user_relations(self, current_user_id: str) -> []:
-        try:
-            with SessionLocal() as session:
-                relations = session.scalars(
-                    select(DBFollower).where(
-                        or_(DBFollower.sender_id == current_user_id, DBFollower.receiver_id == current_user_id)
-                    )
-                ).all()
-            return relations
-        except Exception as e:
-            print("An error occured in repository : " + str(e))
-            return False
+    # def get_user_relations(self, current_user_id: str) -> []:
+    #     try:
+    #         with SessionLocal() as session:
+    #             relations = session.scalars(
+    #                 select(DBFollower).where(
+    #                     or_(DBFollower.sender_id == current_user_id, DBFollower.receiver_id == current_user_id)
+    #                 )
+    #             ).all()
+    #         return relations
+    #     except Exception as e:
+    #         print("An error occured in repository : " + str(e))
+    #         return False
 
 
     # ---------- Connexion via un fournisseur externe (Google, Apple) ----------
@@ -377,7 +386,7 @@ class UserRepository(IUserRepository):
                     password=None,
                     salt=None,
                     birthdate=birthdate,
-                    country=country,
+                    country_iso=country,
                     profile_picture_path="default.png",
                     banner_path="default.png",
                     is_private=False,
@@ -389,7 +398,7 @@ class UserRepository(IUserRepository):
                     password_reset_token=password_reset_token,
                     verification_code=None,
                     verification_code_token=None,
-                    country_=country_row,
+                    country=country_row,
                     playlist=[]
                 )
                 session.add(new_user)

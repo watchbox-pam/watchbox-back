@@ -51,17 +51,17 @@ def signup(country):
 
 
 def test_signup_keeps_the_country(fake_session):
-    # Avec country_=None, SQLAlchemy vidait la colonne country à l'enregistrement
+    # Avec country=None, SQLAlchemy vidait la colonne country à l'enregistrement
     assert UserRepository().create_user(signup("FR"), "reset", "123456", "verif") is True
 
     user = fake_session.added[0]
-    assert user.country == "FR"
-    assert user.country_ is FRANCE
+    assert user.country_iso == "FR"
+    assert user.country is FRANCE
 
 
 def test_signup_with_unknown_country_does_not_crash(fake_session):
     assert UserRepository().create_user(signup("ZZ"), "reset", "123456", "verif") is True
-    assert fake_session.added[0].country_ is None
+    assert fake_session.added[0].country is None
 
 
 def test_admin_created_user_keeps_the_country(fake_session):
@@ -73,5 +73,5 @@ def test_admin_created_user_keeps_the_country(fake_session):
     })
 
     user = fake_session.added[0]
-    assert user.country == "FR"
-    assert user.country_ is FRANCE
+    assert user.country_iso == "FR"
+    assert user.country is FRANCE

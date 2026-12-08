@@ -236,6 +236,6 @@ async def follow_user(user_id_to_follow: UserIdToFollow,
         raise HTTPException(status_code=400, detail=str(error))
 
 
-@user_router.get("/{user_id}/relations")
-async def get_user_relations():
-    pass
+# @user_router.get("/{user_id}/relations")
+# async def get_user_relations():
+#     pass

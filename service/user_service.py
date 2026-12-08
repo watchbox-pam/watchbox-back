@@ -21,6 +21,7 @@ from domain.models.userVerification import UserVerification
 from utils.google_auth import is_google_email_verified, verify_google_id_token
 from utils.mail_service import send_mail
 from utils.registration_token import create_registration_token, read_registration_token
+from utils.uuid_check import is_valid_uuid
 
 load_dotenv()
 
@@ -235,6 +236,16 @@ class UserService(IUserService):
         return self.repository.get_password_reset_token(user_id)
 
     def follow_user(self, user_id: str, id_to_follow: str) -> bool:
+
+        if not is_valid_uuid(id_to_follow):
+            raise("Cet id n'est pas un uuid valide")
+
+        if not self.repository.get_user_by_id(id_to_follow):
+            raise("Cet utilisateur n'existe pas")
+
+        if user_id == id_to_follow:
+            raise("Vous ne pouvez pas vous suivre vous même")
+
         return self.repository.follow_user(user_id, id_to_follow)
 
 

@@ -13,7 +13,7 @@ class User:
     email: str
     password: str
     salt: str
-    country: str
+    country_iso: str
     birthdate: date
     profile_picture_path: str
     banner_path: str
