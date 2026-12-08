@@ -100,6 +100,8 @@ class AppleLoginRequest(BaseModel):
     nonce: str
     # Prénom fourni par Apple à l'app, uniquement à la première connexion
     given_name: Optional[str] = None
+    # Code à usage unique (5 min), échangé contre un refresh token pour révoquer le lien à la suppression du compte
+    authorization_code: Optional[str] = None
 
 
 @user_router.post("/auth/apple")
@@ -110,7 +112,8 @@ def login_with_apple(request: AppleLoginRequest, service: IUserService = Depends
       puis l'app appelle /users/auth/apple/register
     """
     try:
-        return service.login_with_apple(request.identity_token, request.nonce, request.given_name)
+        return service.login_with_apple(request.identity_token, request.nonce, request.given_name,
+                                        request.authorization_code)
     except InvalidExternalTokenError as error:
         print(f"[APPLE AUTH] {error}")
         raise HTTPException(status_code=401, detail="Connexion Apple invalide, veuillez réessayer")

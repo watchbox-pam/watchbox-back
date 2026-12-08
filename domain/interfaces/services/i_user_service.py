@@ -51,7 +51,8 @@ class IUserService(Protocol):
     def register_with_google(self, registration: GoogleRegistration) -> dict:
         ...
 
-    def login_with_apple(self, identity_token: str, nonce: str, given_name: Optional[str] = None) -> dict:
+    def login_with_apple(self, identity_token: str, nonce: str, given_name: Optional[str] = None,
+                         authorization_code: Optional[str] = None) -> dict:
         ...
 
     def register_with_apple(self, registration: GoogleRegistration) -> dict:

@@ -23,6 +23,7 @@ class FakeUserRepository:
     def __init__(self):
         self.users = {}
         self.identities = {}
+        self.refresh_tokens = {}
 
     def add_user(self, username, email, is_verified=True):
         user = SimpleNamespace(id=uuid.uuid4(), username=username, email=email,
@@ -45,14 +46,17 @@ class FakeUserRepository:
     def country_exists(self, iso):
         return iso == "FR"
 
-    def create_external_user(self, user_id, username, email, birthdate, country, provider, provider_user_id, password_reset_token):
+    def create_external_user(self, user_id, username, email, birthdate, country, provider, provider_user_id, password_reset_token,
+                             provider_refresh_token=None):
         self.users[user_id] = SimpleNamespace(id=uuid.UUID(user_id), username=username, email=email, is_verified=True,
                                               password=None, salt=None, birthdate=birthdate, country=country)
         self.identities[(provider, provider_user_id)] = user_id
+        self.refresh_tokens[(provider, provider_user_id)] = provider_refresh_token
         return True
 
-    def link_identity(self, user_id, provider, provider_user_id, secure_unverified_account):
+    def link_identity(self, user_id, provider, provider_user_id, secure_unverified_account, refresh_token=None):
         self.identities[(provider, provider_user_id)] = user_id
+        self.refresh_tokens[(provider, provider_user_id)] = refresh_token
         if secure_unverified_account:
             user = self.users[user_id]
             user.is_verified, user.password, user.salt = True, None, None
@@ -60,6 +64,16 @@ class FakeUserRepository:
 
     def update_last_connection(self, user_id):
         pass
+
+    def save_identity_refresh_token(self, provider, provider_user_id, refresh_token):
+        self.refresh_tokens[(provider, provider_user_id)] = refresh_token
+
+    def get_identity_refresh_token(self, user_id, provider):
+        return next((token for (p, sub), token in self.refresh_tokens.items()
+                     if p == provider and self.identities.get((p, sub)) == user_id), None)
+
+    def delete_user(self, user_id):
+        return self.users.pop(user_id, None) is not None
 
 
 class FakePlaylistRepository:
@@ -76,13 +90,22 @@ APPLE_CLAIMS = {"sub": "001234.apple-user", "email": "abc@privaterelay.appleid.c
 def make_service(**claims):
     claims = {**APPLE_CLAIMS, **claims}
     repository, playlists = FakeUserRepository(), FakePlaylistRepository()
-    received = {}
+    received = {"codes": [], "revoked": []}
 
     def apple_verifier(token, nonce):
         received["nonce"] = nonce
         return claims
 
-    service = UserService(repository, playlists, apple_token_verifier=apple_verifier)
+    def code_exchanger(code):
+        received["codes"].append(code)
+        return f"refresh-{code}"
+
+    def token_revoker(token):
+        received["revoked"].append(token)
+        return received.get("revoke_result", True)
+
+    service = UserService(repository, playlists, apple_token_verifier=apple_verifier,
+                          apple_code_exchanger=code_exchanger, apple_token_revoker=token_revoker)
     return service, repository, playlists, received
 
 
@@ -148,3 +171,53 @@ def test_a_google_registration_token_cannot_create_an_apple_account():
 
     with pytest.raises(InvalidRegistrationTokenError):
         service.register_with_apple(registration(google_token))
+
+
+def test_authorization_code_is_exchanged_and_kept_until_the_account_is_created():
+    service, repository, _, received = make_service()
+
+    token = service.login_with_apple("identity-token", "nonce", authorization_code="code-1")["registration_token"]
+    created = service.register_with_apple(registration(token))
+
+    assert received["codes"] == ["code-1"]
+    assert repository.refresh_tokens[("apple", APPLE_CLAIMS["sub"])] == "refresh-code-1"
+    assert repository.get_identity_refresh_token(created["user_id"], "apple") == "refresh-code-1"
+
+
+def test_known_account_gets_the_latest_refresh_token():
+    service, repository, _, _ = make_service()
+    token = service.login_with_apple("identity-token", "nonce", authorization_code="code-1")["registration_token"]
+    service.register_with_apple(registration(token))
+
+    service.login_with_apple("identity-token", "nonce", authorization_code="code-2")
+
+    assert repository.refresh_tokens[("apple", APPLE_CLAIMS["sub"])] == "refresh-code-2"
+
+
+def test_login_without_code_does_not_call_apple():
+    service, _, _, received = make_service()
+
+    service.login_with_apple("identity-token", "nonce")
+
+    assert received["codes"] == []
+
+
+def test_deleting_the_account_revokes_the_apple_link():
+    service, repository, _, received = make_service()
+    token = service.login_with_apple("identity-token", "nonce", authorization_code="code-1")["registration_token"]
+    created = service.register_with_apple(registration(token))
+
+    assert service.delete_user(created["user_id"]) is True
+
+    assert received["revoked"] == ["refresh-code-1"]
+    assert created["user_id"] not in repository.users
+
+
+def test_account_is_deleted_even_if_apple_refuses_the_revocation():
+    service, repository, _, received = make_service()
+    token = service.login_with_apple("identity-token", "nonce", authorization_code="code-1")["registration_token"]
+    created = service.register_with_apple(registration(token))
+    received["revoke_result"] = False
+
+    assert service.delete_user(created["user_id"]) is True
+    assert created["user_id"] not in repository.users

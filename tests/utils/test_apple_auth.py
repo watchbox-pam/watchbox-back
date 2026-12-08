@@ -85,3 +85,87 @@ def test_apple_keys_unreachable_is_reported(monkeypatch):
 
     with pytest.raises(ExternalAuthUnavailableError):
         apple_auth.verify_apple_identity_token(make_token(), RAW_NONCE)
+
+
+# ---------- Échange du code et révocation ----------
+
+from cryptography.hazmat.primitives import serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
+
+_p8_key = ec.generate_private_key(ec.SECP256R1())
+_p8_pem = _p8_key.private_bytes(
+    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+).decode()
+
+
+@pytest.fixture
+def token_api(monkeypatch):
+    monkeypatch.setenv("APPLE_TEAM_ID", "TEAM123456")
+    monkeypatch.setenv("APPLE_KEY_ID", "KEY1234567")
+    # Comme dans le .env : contenu du .p8 sur une ligne, retours à la ligne écrits \n
+    monkeypatch.setenv("APPLE_PRIVATE_KEY", _p8_pem.replace("\n", "\\n"))
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code, payload=None):
+            self.status_code, self._payload, self.text = status_code, payload or {}, ""
+
+        def json(self):
+            return self._payload
+
+    def fake_post(url, data, timeout):
+        calls.append((url, data))
+        return calls_response[0]
+
+    calls_response = [FakeResponse(200, {"refresh_token": "apple-refresh"})]
+    monkeypatch.setattr(apple_auth.requests, "post", fake_post)
+    return calls, calls_response, FakeResponse
+
+
+def test_client_secret_is_signed_with_the_p8_key(token_api):
+    config = apple_auth._token_api_config()
+    secret = apple_auth.create_client_secret(config)
+
+    claims = jwt.decode(secret, _p8_key.public_key(), algorithms=["ES256"], audience="https://appleid.apple.com")
+    assert claims["iss"] == "TEAM123456" and claims["sub"] == BUNDLE_ID
+    assert jwt.get_unverified_header(secret)["kid"] == "KEY1234567"
+
+
+def test_authorization_code_is_exchanged_for_a_refresh_token(token_api):
+    calls, _, _ = token_api
+
+    assert apple_auth.exchange_authorization_code("code-123") == "apple-refresh"
+    url, data = calls[0]
+    assert url == apple_auth.APPLE_TOKEN_URL
+    assert data["code"] == "code-123" and data["grant_type"] == "authorization_code"
+    assert data["client_id"] == BUNDLE_ID
+
+
+def test_failed_exchange_returns_none(token_api):
+    _, response, FakeResponse = token_api
+    response[0] = FakeResponse(400, {"error": "invalid_grant"})
+
+    assert apple_auth.exchange_authorization_code("code-expire") is None
+
+
+def test_exchange_without_p8_configuration_returns_none(monkeypatch):
+    monkeypatch.delenv("APPLE_PRIVATE_KEY", raising=False)
+
+    assert apple_auth.exchange_authorization_code("code-123") is None
+
+
+def test_refresh_token_is_revoked(token_api):
+    calls, response, FakeResponse = token_api
+    response[0] = FakeResponse(200)
+
+    assert apple_auth.revoke_refresh_token("apple-refresh") is True
+    url, data = calls[0]
+    assert url == apple_auth.APPLE_REVOKE_URL
+    assert data["token"] == "apple-refresh" and data["token_type_hint"] == "refresh_token"
+
+
+def test_refused_revocation_returns_false(token_api):
+    _, response, FakeResponse = token_api
+    response[0] = FakeResponse(400)
+
+    assert apple_auth.revoke_refresh_token("apple-refresh") is False
