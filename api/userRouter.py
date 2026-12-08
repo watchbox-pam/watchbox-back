@@ -102,7 +102,7 @@ async def get_user_by_id(user_id: str, service: IUserService = Depends(get_user_
                 "id": user.id,
                 "username": user.username,
                 "email": user.email,
-                "country": user.country,
+                "country": user.country_iso,
                 "profile_picture_path": user.profile_picture_path,
                 "banner_path": user.banner_path,
                 "is_private": user.is_private,
