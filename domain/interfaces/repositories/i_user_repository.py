@@ -50,10 +50,18 @@ class IUserRepository(Protocol):
         ...
 
     def create_external_user(self, user_id: str, username: str, email: str, birthdate, country: str,
-                             provider: str, provider_user_id: str, password_reset_token: str) -> bool:
+                             provider: str, provider_user_id: str, password_reset_token: str,
+                             provider_refresh_token: Optional[str] = None) -> bool:
         ...
 
-    def link_identity(self, user_id: str, provider: str, provider_user_id: str, secure_unverified_account: bool) -> bool:
+    def link_identity(self, user_id: str, provider: str, provider_user_id: str, secure_unverified_account: bool,
+                      refresh_token: Optional[str] = None) -> bool:
+        ...
+
+    def save_identity_refresh_token(self, provider: str, provider_user_id: str, refresh_token: str) -> None:
+        ...
+
+    def get_identity_refresh_token(self, user_id: str, provider: str) -> Optional[str]:
         ...
 
     def update_last_connection(self, user_id: str) -> None:

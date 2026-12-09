@@ -361,7 +361,8 @@ class UserRepository(IUserRepository):
             return False
 
     def create_external_user(self, user_id: str, username: str, email: str, birthdate, country: str,
-                             provider: str, provider_user_id: str, password_reset_token: str) -> bool:
+                             provider: str, provider_user_id: str, password_reset_token: str,
+                             provider_refresh_token: Optional[str] = None) -> bool:
         """Crée l'utilisateur (sans mot de passe) et le rattache à son compte Google / Apple, dans la même transaction."""
         try:
             with SessionLocal() as session:
@@ -397,7 +398,8 @@ class UserRepository(IUserRepository):
                 session.add(DBUserIdentity(
                     user_id=new_user.id,
                     provider=provider,
-                    provider_user_id=provider_user_id
+                    provider_user_id=provider_user_id,
+                    refresh_token=provider_refresh_token
                 ))
                 session.commit()
                 return True
@@ -405,7 +407,8 @@ class UserRepository(IUserRepository):
             print(e)
             return False
 
-    def link_identity(self, user_id: str, provider: str, provider_user_id: str, secure_unverified_account: bool) -> bool:
+    def link_identity(self, user_id: str, provider: str, provider_user_id: str, secure_unverified_account: bool,
+                      refresh_token: Optional[str] = None) -> bool:
         """
         Rattache un compte Google / Apple à un utilisateur existant (même adresse mail).
         secure_unverified_account : l'utilisateur existant n'avait jamais validé son adresse mail.
@@ -421,7 +424,8 @@ class UserRepository(IUserRepository):
                 session.add(DBUserIdentity(
                     user_id=user.id,
                     provider=provider,
-                    provider_user_id=provider_user_id
+                    provider_user_id=provider_user_id,
+                    refresh_token=refresh_token
                 ))
 
                 if secure_unverified_account:
@@ -437,6 +441,35 @@ class UserRepository(IUserRepository):
         except Exception as e:
             print(e)
             return False
+
+    def save_identity_refresh_token(self, provider: str, provider_user_id: str, refresh_token: str) -> None:
+        """Remplace le refresh token (Apple) du compte externe : le plus récent sert à la révocation."""
+        try:
+            with SessionLocal() as session:
+                identity = (
+                    session.query(DBUserIdentity)
+                    .filter(DBUserIdentity.provider == provider, DBUserIdentity.provider_user_id == provider_user_id)
+                    .first()
+                )
+                if identity is not None:
+                    identity.refresh_token = refresh_token
+                    session.commit()
+        except Exception as e:
+            print(e)
+
+    def get_identity_refresh_token(self, user_id: str, provider: str) -> Optional[str]:
+        """Refresh token du compte externe de l'utilisateur (Apple), ou None."""
+        try:
+            with SessionLocal() as session:
+                identity = (
+                    session.query(DBUserIdentity)
+                    .filter(DBUserIdentity.user_id == user_id, DBUserIdentity.provider == provider)
+                    .first()
+                )
+                return identity.refresh_token if identity is not None else None
+        except Exception as e:
+            print(e)
+            return None
 
     def update_last_connection(self, user_id: str) -> None:
         try:

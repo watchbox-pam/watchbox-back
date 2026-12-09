@@ -20,6 +20,12 @@ from domain.models.userLogin import UserLogin
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
 from domain.models.userVerification import UserVerification
+from utils.apple_auth import (
+    exchange_authorization_code,
+    is_apple_email_verified,
+    revoke_refresh_token,
+    verify_apple_identity_token,
+)
 from utils.google_auth import is_google_email_verified, verify_google_id_token
 from utils.mail_service import send_mail
 from utils.registration_token import create_registration_token, read_registration_token
@@ -33,12 +39,18 @@ class UserService(IUserService):
         self,
         repository: IUserRepository,
         playlist_repository: IPlaylistRepository,
-        google_token_verifier: Callable[[str], dict] = verify_google_id_token
+        google_token_verifier: Callable[[str], dict] = verify_google_id_token,
+        apple_token_verifier: Callable[[str, str], dict] = verify_apple_identity_token,
+        apple_code_exchanger: Callable[[str], Optional[str]] = exchange_authorization_code,
+        apple_token_revoker: Callable[[str], bool] = revoke_refresh_token
     ):
         self.repository = repository
         self.playlist_repository = playlist_repository
-        # Remplaçable dans les tests pour ne pas appeler Google
+        # Remplaçables dans les tests pour ne pas appeler Google / Apple
         self.google_token_verifier = google_token_verifier
+        self.apple_token_verifier = apple_token_verifier
+        self.apple_code_exchanger = apple_code_exchanger
+        self.apple_token_revoker = apple_token_revoker
 
     def create_user(self, user: UserSignup) -> dict[str, str]:
 
@@ -167,6 +179,9 @@ class UserService(IUserService):
             if user is None:
                 raise Exception("Utilisateur non trouvé")
 
+            # Exigence d'Apple : révoquer le lien avec « Se connecter avec Apple » avant de supprimer le compte
+            self._revoke_apple_link(user_id)
+
             success = self.repository.delete_user(user_id)
 
             if not success:
@@ -251,9 +266,11 @@ class UserService(IUserService):
         return self.repository.follow_user(user_id, id_to_follow)
 
 
-    # ---------- Connexion / inscription avec Google ----------
+    # ---------- Connexion / inscription avec Google ou Apple ----------
 
     GOOGLE_PROVIDER = "google"
+    APPLE_PROVIDER = "apple"
+    PROVIDER_LABELS = {GOOGLE_PROVIDER: "Google", APPLE_PROVIDER: "Apple"}
 
     def login_with_google(self, id_token: str) -> dict:
         """
@@ -274,42 +291,90 @@ class UserService(IUserService):
         if not is_google_email_verified(claims):
             raise Exception("L'adresse mail de ce compte Google n'est pas vérifiée")
 
-        user = self.repository.get_user_by_provider_identity(self.GOOGLE_PROVIDER, google_id)
+        name_hint = claims.get("given_name") or claims.get("name")
+        return self._login_with_external(self.GOOGLE_PROVIDER, google_id, email, name_hint)
+
+    def login_with_apple(self, identity_token: str, nonce: str, given_name: Optional[str] = None,
+                         authorization_code: Optional[str] = None) -> dict:
+        """
+        Étape 1 du parcours Apple (mêmes cas que Google).
+        Particularités d'Apple :
+        - le prénom n'est transmis qu'à la première connexion, et seulement à l'app : elle nous l'envoie (given_name) ;
+        - l'adresse peut être masquée (xxx@privaterelay.appleid.com) : elle reste valide, mais ne permet pas
+          de retrouver un compte classique existant.
+        """
+        claims = self.apple_token_verifier(identity_token, nonce)
+
+        apple_id = claims.get("sub")
+        if not apple_id:
+            raise Exception("Ce compte Apple n'a pas pu être identifié")
+
+        email = (claims.get("email") or "").strip().lower()
+        if email and not is_apple_email_verified(claims):
+            raise Exception("L'adresse mail de ce compte Apple n'est pas vérifiée")
+
+        # Le code n'est valable que 5 minutes : on l'échange tout de suite contre un refresh token
+        # (gardé pour la révocation). Meilleur effort : None si Apple ne répond pas.
+        refresh_token = self.apple_code_exchanger(authorization_code) if authorization_code else None
+
+        return self._login_with_external(self.APPLE_PROVIDER, apple_id, email, given_name, refresh_token)
+
+    def register_with_google(self, registration: GoogleRegistration) -> dict:
+        """Étape 2 du parcours Google : voir _register_with_external."""
+        return self._register_with_external(self.GOOGLE_PROVIDER, registration)
+
+    def register_with_apple(self, registration: GoogleRegistration) -> dict:
+        """Étape 2 du parcours Apple : mêmes données que Google (jeton d'inscription, pseudo, date de naissance, pays)."""
+        return self._register_with_external(self.APPLE_PROVIDER, registration)
+
+    def _login_with_external(self, provider: str, subject: str, email: str, name_hint: Optional[str],
+                             refresh_token: Optional[str] = None) -> dict:
+        """
+        Partie commune à Google et Apple, une fois l'identité vérifiée par le fournisseur.
+        refresh_token : Apple uniquement, enregistré pour pouvoir révoquer le lien à la suppression du compte.
+        """
+        user = self.repository.get_user_by_provider_identity(provider, subject)
         if user is not None:
+            if refresh_token:
+                self.repository.save_identity_refresh_token(provider, subject, refresh_token)
             self.repository.update_last_connection(str(user.id))
             return self._logged_in_response(user)
 
+        if not email:
+            raise Exception(f"Ce compte {self.PROVIDER_LABELS[provider]} ne fournit pas d'adresse mail")
+
         existing_user = self.repository.get_user_by_email_insensitive(email)
         if existing_user is not None:
-            return self._link_and_log_in(existing_user, google_id)
+            return self._link_and_log_in(existing_user, provider, subject, refresh_token)
 
         return {
             "status": "registration_required",
-            "registration_token": create_registration_token(self.GOOGLE_PROVIDER, google_id, email),
+            "registration_token": create_registration_token(provider, subject, email, refresh_token),
             "email": email,
-            "suggested_username": self._suggest_username(claims, email)
+            "suggested_username": self._suggest_username(name_hint, email)
         }
 
-    def register_with_google(self, registration: GoogleRegistration) -> dict:
+    def _register_with_external(self, provider: str, registration: GoogleRegistration) -> dict:
         """
-        Étape 2 : l'utilisateur a rempli pseudo, date de naissance et pays.
-        Crée le compte (sans mot de passe), le rattache au compte Google, crée ses playlists, puis le connecte.
+        L'utilisateur a rempli pseudo, date de naissance et pays.
+        Crée le compte (sans mot de passe), le rattache au compte Google / Apple, crée ses playlists, puis le connecte.
         """
         data = read_registration_token(registration.registration_token)
-        if data["provider"] != self.GOOGLE_PROVIDER:
+        if data["provider"] != provider:
             raise InvalidRegistrationTokenError("Jeton d'inscription invalide")
 
-        google_id, email = data["sub"], data["email"]
+        subject, email = data["sub"], data["email"]
+        refresh_token = data.get("refresh_token")
 
         # Double envoi du formulaire : le compte existe déjà, on connecte simplement
-        already_registered = self.repository.get_user_by_provider_identity(self.GOOGLE_PROVIDER, google_id)
+        already_registered = self.repository.get_user_by_provider_identity(provider, subject)
         if already_registered is not None:
             return self._logged_in_response(already_registered)
 
         # Compte classique créé entre-temps avec la même adresse : on le rattache (même règle qu'à l'étape 1)
         existing_user = self.repository.get_user_by_email_insensitive(email)
         if existing_user is not None:
-            return self._link_and_log_in(existing_user, google_id)
+            return self._link_and_log_in(existing_user, provider, subject, refresh_token)
 
         username = (registration.username or "").strip()
         if not username:
@@ -338,9 +403,10 @@ class UserService(IUserService):
             email=email,
             birthdate=registration.birthdate,
             country=country,
-            provider=self.GOOGLE_PROVIDER,
-            provider_user_id=google_id,
-            password_reset_token=sha256(str(uuid.uuid4()).encode('utf-8')).hexdigest()
+            provider=provider,
+            provider_user_id=subject,
+            password_reset_token=sha256(str(uuid.uuid4()).encode('utf-8')).hexdigest(),
+            provider_refresh_token=refresh_token
         )
         if not created:
             raise Exception("La création du compte a échoué")
@@ -352,16 +418,28 @@ class UserService(IUserService):
             raise Exception("La création du compte a échoué")
         return self._logged_in_response(user)
 
-    def _link_and_log_in(self, existing_user, google_id: str) -> dict:
+    def _link_and_log_in(self, existing_user, provider: str, subject: str, refresh_token: Optional[str] = None) -> dict:
         linked = self.repository.link_identity(
             user_id=str(existing_user.id),
-            provider=self.GOOGLE_PROVIDER,
-            provider_user_id=google_id,
-            secure_unverified_account=not existing_user.is_verified
+            provider=provider,
+            provider_user_id=subject,
+            secure_unverified_account=not existing_user.is_verified,
+            refresh_token=refresh_token
         )
         if not linked:
-            raise Exception("La connexion avec Google a échoué")
+            raise Exception(f"La connexion avec {self.PROVIDER_LABELS[provider]} a échoué")
         return self._logged_in_response(existing_user)
+
+    def _revoke_apple_link(self, user_id: str) -> None:
+        """
+        Meilleur effort : si Apple ne répond pas, la suppression du compte se fait quand même
+        (l'utilisateur pourra retirer Watchbox dans les réglages de son identifiant Apple).
+        """
+        refresh_token = self.repository.get_identity_refresh_token(user_id, self.APPLE_PROVIDER)
+        if not refresh_token:
+            return
+        if not self.apple_token_revoker(refresh_token):
+            print(f"[APPLE AUTH] Révocation impossible pour l'utilisateur {user_id}")
 
     @staticmethod
     def _logged_in_response(user) -> dict:
@@ -378,9 +456,9 @@ class UserService(IUserService):
     def _is_onboarding_completed(user) -> bool:
         return getattr(user, "onboarding_completed_at", None) is not None
 
-    def _suggest_username(self, claims: dict, email: str) -> str:
-        """Pseudo proposé à partir du prénom Google (l'utilisateur peut le modifier)."""
-        raw_name = claims.get("given_name") or claims.get("name") or email.split("@")[0]
+    def _suggest_username(self, name_hint: Optional[str], email: str) -> str:
+        """Pseudo proposé à partir du prénom (Google ou Apple) ou de l'adresse mail ; l'utilisateur peut le modifier."""
+        raw_name = name_hint or email.split("@")[0]
 
         # Retire les accents puis garde uniquement les caractères sûrs
         ascii_name = unicodedata.normalize("NFKD", raw_name).encode("ascii", "ignore").decode("ascii")

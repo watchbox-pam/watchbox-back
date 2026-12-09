@@ -420,6 +420,7 @@ class UserIdentity(Base):
     provider: Mapped[str] = mapped_column(String(20), nullable=False, comment="'google' ou 'apple'")
     provider_user_id: Mapped[str] = mapped_column(String(255), nullable=False, comment="Identifiant unique et définitif du compte chez le fournisseur (claim sub)")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=text('now()'), init=False)
+    refresh_token: Mapped[Optional[str]] = mapped_column(Text, default=None, comment="Apple : refresh token, révoqué à la suppression du compte")
 
 
 class Friend(Base):

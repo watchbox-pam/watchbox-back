@@ -22,6 +22,7 @@ class FakeUserRepository:
     def __init__(self):
         self.users = {}
         self.identities = {}
+        self.refresh_tokens = {}
 
     def add_user(self, username, email, is_verified=True):
         user = SimpleNamespace(id=uuid.uuid4(), username=username, email=email,
@@ -44,14 +45,17 @@ class FakeUserRepository:
     def country_exists(self, iso):
         return iso == "FR"
 
-    def create_external_user(self, user_id, username, email, birthdate, country, provider, provider_user_id, password_reset_token):
+    def create_external_user(self, user_id, username, email, birthdate, country, provider, provider_user_id, password_reset_token,
+                             provider_refresh_token=None):
         self.users[user_id] = SimpleNamespace(id=uuid.UUID(user_id), username=username, email=email, is_verified=True,
                                               password=None, salt=None, birthdate=birthdate, country=country)
         self.identities[(provider, provider_user_id)] = user_id
+        self.refresh_tokens[(provider, provider_user_id)] = provider_refresh_token
         return True
 
-    def link_identity(self, user_id, provider, provider_user_id, secure_unverified_account):
+    def link_identity(self, user_id, provider, provider_user_id, secure_unverified_account, refresh_token=None):
         self.identities[(provider, provider_user_id)] = user_id
+        self.refresh_tokens[(provider, provider_user_id)] = refresh_token
         if secure_unverified_account:
             user = self.users[user_id]
             user.is_verified, user.password, user.salt = True, None, None
@@ -59,6 +63,16 @@ class FakeUserRepository:
 
     def update_last_connection(self, user_id):
         pass
+
+    def save_identity_refresh_token(self, provider, provider_user_id, refresh_token):
+        self.refresh_tokens[(provider, provider_user_id)] = refresh_token
+
+    def get_identity_refresh_token(self, user_id, provider):
+        return next((token for (p, sub), token in self.refresh_tokens.items()
+                     if p == provider and self.identities.get((p, sub)) == user_id), None)
+
+    def delete_user(self, user_id):
+        return self.users.pop(user_id, None) is not None
 
 
 class FakePlaylistRepository:
