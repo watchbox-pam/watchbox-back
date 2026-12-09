@@ -4,6 +4,9 @@ from domain.models.tv import PopularTvList
 
 
 class ITvRepository(Protocol):
+    def find_season(self, tv_id: int, season_number: int) -> Optional[dict]:
+        ...
+
     def find_by_id(self, tv_id: int, include_adult: bool) -> Optional[dict]:
         ...
 

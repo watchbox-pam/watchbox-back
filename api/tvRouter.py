@@ -34,6 +34,22 @@ async def get_tv_by_id(tv_id: int, include_adult: bool = Depends(get_adult_conte
         raise HTTPException(status_code=404, detail="Series not found")
 
 
+@tv_router.get("/id/{tv_id}/season/{season_number}")
+async def get_tv_season(tv_id: int, season_number: int, service: ITvService = Depends(get_tv_service)):
+    """
+        Returns the details of a season of a TV series, with its episodes
+        :param tv_id: the TMDB id of the series
+        :param season_number: the number of the season (0 = specials)
+        :param service: the service to call to get the info
+        :return: the details of the season / or a 404 error if it does not exist
+        """
+    season = service.find_season(tv_id, season_number)
+    if season:
+        return season
+    else:
+        raise HTTPException(status_code=404, detail="Season not found")
+
+
 @tv_router.get("/popular/{time_window}")
 async def get_tv_by_time_window(time_window: Literal["day", "week"], page: int = 1, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
     """

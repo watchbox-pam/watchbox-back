@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 from domain.interfaces.repositories.i_tv_repository import ITvRepository
@@ -41,8 +42,56 @@ class TvService(ITvService):
             **self._providers(tv),
         }
 
+    def find_season(self, tv_id: int, season_number: int) -> Optional[dict]:
+        # The series gives what the season doesn't have: its name, genres and age rating
+        with ThreadPoolExecutor() as executor:
+            f_season = executor.submit(self.repository.find_season, tv_id, season_number)
+            f_tv = executor.submit(self.repository.find_by_id, tv_id, True)
+
+        season = f_season.result()
+        tv = f_tv.result() or {}
+        if not season:
+            return None
+
+        episodes = [self._episode(e) for e in season.get("episodes") or []]
+        air_dates = [e["air_date"] for e in episodes if e["air_date"]]
+
+        return {
+            "id": season["id"],
+            "tv_id": tv_id,
+            "season_number": season.get("season_number"),
+            "name": season.get("name"),
+            "overview": season.get("overview"),
+            "poster_path": season.get("poster_path"),
+            "air_date": season.get("air_date"),
+            "vote_average": season.get("vote_average"),
+            "serie_name": tv.get("name"),
+            "genres": tv.get("genres") or [],
+            "age_restriction": self._age_restriction(tv) if tv else None,
+            "first_episode_date": min(air_dates) if air_dates else None,
+            "last_episode_date": max(air_dates) if air_dates else None,
+            "total_runtime": sum(e["runtime"] or 0 for e in episodes),
+            "episodes": episodes,
+            "casting": self._casting(season),
+            "video_key": self._trailer_key(season),
+        }
+
     def find_by_time_window(self, time_window: str, page: int, include_adult: bool) -> Optional[PopularTvList]:
         return self.repository.find_by_time_window(time_window, page, include_adult)
+
+    @staticmethod
+    def _episode(episode: dict) -> dict:
+        # crew and guest_stars are left out: the season page doesn't show them
+        return {
+            "id": episode["id"],
+            "episode_number": episode.get("episode_number"),
+            "name": episode.get("name"),
+            "overview": episode.get("overview"),
+            "still_path": episode.get("still_path"),
+            "air_date": episode.get("air_date"),
+            "runtime": episode.get("runtime"),
+            "vote_average": episode.get("vote_average"),
+        }
 
     @staticmethod
     def _seasons(tv: dict) -> list[dict]:
