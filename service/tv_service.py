@@ -76,6 +76,40 @@ class TvService(ITvService):
             "video_key": self._trailer_key(season),
         }
 
+    def find_episode(self, tv_id: int, season_number: int, episode_number: int) -> Optional[dict]:
+        # The series and the season give the context: names, age rating, previous / next episode
+        with ThreadPoolExecutor() as executor:
+            f_episode = executor.submit(self.repository.find_episode, tv_id, season_number, episode_number)
+            f_season = executor.submit(self.repository.find_season, tv_id, season_number)
+            f_tv = executor.submit(self.repository.find_by_id, tv_id, True)
+
+        episode = f_episode.result()
+        season = f_season.result() or {}
+        tv = f_tv.result() or {}
+        if not episode:
+            return None
+
+        credits = episode.get("credits") or {}
+        crew = credits.get("crew") or episode.get("crew") or []
+        episode_count = len(season.get("episodes") or [])
+
+        return {
+            **self._episode(episode),
+            "tv_id": tv_id,
+            "season_number": season_number,
+            "vote_count": episode.get("vote_count"),
+            "serie_name": tv.get("name"),
+            "season_name": season.get("name"),
+            "age_restriction": self._age_restriction(tv) if tv else None,
+            "directors": [c for c in crew if c.get("job") == "Director"],
+            "writers": [c for c in crew if c.get("job") in ("Writer", "Screenplay", "Teleplay", "Story")],
+            "casting": (credits.get("cast") or [])[:CASTING_SIZE],
+            "guest_stars": (credits.get("guest_stars") or episode.get("guest_stars") or [])[:CASTING_SIZE],
+            "video_key": self._trailer_key(episode),
+            "previous_episode": episode_number - 1 if episode_number > 1 else None,
+            "next_episode": episode_number + 1 if episode_number < episode_count else None,
+        }
+
     def find_by_time_window(self, time_window: str, page: int, include_adult: bool) -> Optional[PopularTvList]:
         return self.repository.find_by_time_window(time_window, page, include_adult)
 

@@ -30,6 +30,17 @@ class TvRepository(ITvRepository):
 
         return result
 
+    def find_episode(self, tv_id: int, season_number: int, episode_number: int) -> Optional[dict]:
+        # The episode, its credits (cast, guest stars, crew) and videos in one TMDB call
+        endpoint = (f"/tv/{tv_id}/season/{season_number}/episode/{episode_number}?language=fr-FR"
+                    f"&append_to_response=credits,videos&include_video_language=fr,en")
+
+        result = call_tmdb_api(endpoint)
+        if not result or "id" not in result:
+            return None
+
+        return result
+
     def find_by_time_window(self, time_window: str, page: int, include_adult: bool) -> Optional[PopularTvList]:
         endpoint = f"/trending/tv/{time_window}?page={page}&language=fr-FR"
 
