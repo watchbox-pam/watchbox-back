@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Dict, List, Set
 
 from sqlalchemy import Float, Integer, and_, case, cast, distinct, extract, func, literal, or_, select, union_all
@@ -192,6 +193,20 @@ class RecommendationRepository(IRecommendationRepository):
                     DBSwipe.direction == "skip",
                     DBSwipe.movie_id != None,  # noqa: E711
                 )
+            ).scalars())
+
+    def get_liked_movie_ids(self, user_id: str, min_rating: int, limit: int, before: date) -> List[int]:
+        with SessionLocal() as session:
+            return list(session.execute(
+                select(DBReview.movie_id)
+                .where(
+                    DBReview.user_id == user_id,
+                    DBReview.movie_id.is_not(None),
+                    DBReview.rating >= min_rating,
+                    or_(DBReview.created_at.is_(None), DBReview.created_at < before),
+                )
+                .order_by(DBReview.created_at.desc().nulls_last(), DBReview.id.desc())
+                .limit(limit)
             ).scalars())
 
     def get_user_birth_year(self, user_id: str) -> int | None:
