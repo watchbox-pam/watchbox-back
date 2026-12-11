@@ -15,3 +15,6 @@ class ITvRepository(Protocol):
 
     def find_by_time_window(self, time_window: str, page: int, include_adult: bool) -> Optional[PopularTvList]:
         ...
+
+    def find_by_genre(self, genre: int, include_adult: bool) -> Optional[PopularTvList]:
+        ...

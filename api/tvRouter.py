@@ -91,6 +91,22 @@ async def get_tv_by_time_window(time_window: Literal["day", "week"], page: int =
         raise HTTPException(status_code=404, detail="Series not found")
 
 
+@tv_router.get("/genres/{genre}")
+async def get_tv_by_genre(genre: int, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
+    """
+        Returns the most popular series of a genre
+        :param genre: the TMDB id of a series genre (e.g. 10759 = Action & Adventure, 35 = Comédie, 18 = Drame)
+        :param include_adult: whether adult content is included
+        :param service: the service to call to get the info
+        :return: the series of the genre / or a 404 error if none were found
+        """
+    series = service.find_by_genre(genre, include_adult)
+    if series:
+        return series
+    else:
+        raise HTTPException(status_code=404, detail="Series not found")
+
+
 # Watched episodes of the logged-in user.
 # Handlers in "def" (not "async def"): the repositories are synchronous (SQLAlchemy, requests to TMDB),
 # FastAPI runs them in a threadpool without blocking the event loop.

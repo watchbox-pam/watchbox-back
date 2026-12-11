@@ -223,6 +223,30 @@ class TestTvRouter:
         mock_tv_service.find_by_time_window.assert_not_called()
 
 
+class TestTvGenreRouter:
+
+    # Test des séries populaires d'un genre
+    def test_get_tv_by_genre(self, client, mock_tv_service):
+        mock_tv_service.find_by_genre.return_value = PopularTvList(
+            page=1, results=[{"id": 1399, "name": "Game of Thrones"}], total_pages=1, total_results=1
+        )
+
+        response = client.get("/tv/genres/10759")
+
+        assert response.status_code == 200
+        assert response.json()["results"][0]["id"] == 1399
+        mock_tv_service.find_by_genre.assert_called_once_with(10759, False)
+
+    # Test d'un genre sans résultat
+    def test_get_tv_by_genre_not_found(self, client, mock_tv_service):
+        mock_tv_service.find_by_genre.return_value = None
+
+        response = client.get("/tv/genres/99999")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Series not found"
+
+
 class TestTvWatchedRouter:
 
     # Test de la liste des épisodes vus d'une série

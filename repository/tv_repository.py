@@ -56,3 +56,22 @@ class TvRepository(ITvRepository):
             total_pages=result["total_pages"],
             total_results=result["total_results"]
         )
+
+    def find_by_genre(self, genre: int, include_adult: bool) -> Optional[PopularTvList]:
+        # The most popular series of a genre (TMDB series genres, e.g. 10759 = Action & Adventure)
+        adult_str = "true" if include_adult else "false"
+        endpoint = (f"/discover/tv?with_genres={genre}&include_adult={adult_str}"
+                    f"&language=fr-FR&page=1&sort_by=popularity.desc")
+
+        result = call_tmdb_api(endpoint)
+        if not result or "results" not in result:
+            return None
+
+        results = result["results"] if include_adult else [r for r in result["results"] if not r.get("adult")]
+
+        return PopularTvList(
+            page=result["page"],
+            results=results,
+            total_pages=result["total_pages"],
+            total_results=result["total_results"]
+        )

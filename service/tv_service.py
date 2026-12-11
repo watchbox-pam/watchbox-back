@@ -110,6 +110,9 @@ class TvService(ITvService):
             "next_episode": episode_number + 1 if episode_number < episode_count else None,
         }
 
+    def find_by_genre(self, genre: int, include_adult: bool) -> Optional[PopularTvList]:
+        return self.repository.find_by_genre(genre, include_adult)
+
     def find_by_time_window(self, time_window: str, page: int, include_adult: bool) -> Optional[PopularTvList]:
         return self.repository.find_by_time_window(time_window, page, include_adult)
 
