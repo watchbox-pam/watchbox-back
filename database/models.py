@@ -613,6 +613,10 @@ class UserMediaProvider(Base):
         PrimaryKeyConstraint('user_id', 'media_provider_id', name='user_media_provider_pkey')
     )
 
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    media_provider_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=text('now()'), init=False)
+
 
 # Épisodes de séries vus par un utilisateur.
 # Pas de clé étrangère vers tv / tv_episode : les séries viennent de TMDB et ne sont pas en base.
@@ -628,10 +632,6 @@ t_user_watched_episode = Table(
     ForeignKeyConstraint(['user_id'], ['user.id'], name='user_watched_episode_user_id_fkey', ondelete='CASCADE'),
     PrimaryKeyConstraint('user_id', 'tv_id', 'season_number', 'episode_number', name='user_watched_episode_pkey')
 )
-
-    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    media_provider_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=text('now()'), init=False)
 
 
 # =====================================================================================

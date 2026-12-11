@@ -237,7 +237,7 @@ class PlaylistRepository(IPlaylistRepository):
                 if not ensure_tv_in_db(session, tv_id):
                     return False
                 session.execute(
-                    insert(t_playlist_media).values(
+                    insert(DBPlaylistMedia).values(
                         playlist_id=playlist_id,
                         tv_id=tv_id,
                         add_date=datetime.datetime.now()
@@ -268,15 +268,14 @@ class PlaylistRepository(IPlaylistRepository):
             print(e)
         return success
 
-    def media_exists_in_playlist(self, playlist_id: str, media_id: int) -> bool:
-        try:
-
+    def media_exists_in_playlist(self, playlist_id: str, media_id: int, media_type: str = "movie") -> bool:
+        media_column = DBPlaylistMedia.tv_id if media_type == "tv" else DBPlaylistMedia.movie_id
         try:
             with SessionLocal() as session:
                 result = session.execute(
                     select(DBPlaylistMedia.id).where(
                         (DBPlaylistMedia.playlist_id == playlist_id) &
-                        (DBPlaylistMedia.movie_id == media_id)
+                        (media_column == media_id)
                     )
                 ).first()
                 return result is not None
@@ -317,17 +316,17 @@ class PlaylistRepository(IPlaylistRepository):
                         DBTv.poster_path,
                         DBTv.name,
                         DBTv.first_air_date,
-                        t_playlist_media.c.add_date,
-                    ).select_from(
-                        t_playlist_media.join(DBTv, t_playlist_media.c.tv_id == DBTv.id)
-                    ).where(t_playlist_media.c.playlist_id == playlist_id)
+                        DBPlaylistMedia.add_date,
+                    ).select_from(DBPlaylistMedia)
+                    .join(DBTv, DBPlaylistMedia.tv_id == DBTv.id)
+                    .where(DBPlaylistMedia.playlist_id == playlist_id)
                 ).fetchall()
 
                 if tv_results:
                     # Movies and series together, most recent first
                     movie_dates = dict(session.execute(
-                        select(t_playlist_media.c.movie_id, t_playlist_media.c.add_date)
-                        .where(t_playlist_media.c.playlist_id == playlist_id, t_playlist_media.c.movie_id.is_not(None))
+                        select(DBPlaylistMedia.movie_id, DBPlaylistMedia.add_date)
+                        .where(DBPlaylistMedia.playlist_id == playlist_id, DBPlaylistMedia.movie_id.is_not(None))
                     ).all())
                     dated = [(movie_dates.get(item.id), item) for item in media_data]
                     dated += [
@@ -359,9 +358,9 @@ class PlaylistRepository(IPlaylistRepository):
                     .where(
                         DBPlaylist.id == playlist_id,
                         t_user_watched_episode.c.tv_id.in_(
-                            select(t_playlist_media.c.tv_id).where(
-                                t_playlist_media.c.playlist_id == playlist_id,
-                                t_playlist_media.c.tv_id.is_not(None),
+                            select(DBPlaylistMedia.tv_id).where(
+                                DBPlaylistMedia.playlist_id == playlist_id,
+                                DBPlaylistMedia.tv_id.is_not(None),
                             )
                         ),
                     )
@@ -373,14 +372,14 @@ class PlaylistRepository(IPlaylistRepository):
 
     def remove_media_from_playlist(self, playlist_id: str, media_id: int, media_type: str = "movie") -> bool:
         success: bool = False
-        media_column = t_playlist_media.c.tv_id if media_type == "tv" else t_playlist_media.c.movie_id
+        media_column = DBPlaylistMedia.tv_id if media_type == "tv" else DBPlaylistMedia.movie_id
 
         try:
             with SessionLocal() as session:
                 result = session.execute(
                     delete(DBPlaylistMedia).where(
                         (DBPlaylistMedia.playlist_id == playlist_id) &
-                        (DBPlaylistMedia.movie_id == media_id)
+                        (media_column == media_id)
                     )
                 )
                 session.commit()

@@ -168,12 +168,10 @@ class RecommendationRepository(IRecommendationRepository):
                 )
                 .select_from(DBPlaylistMedia)
                 .join(DBPlaylist, DBPlaylist.id == DBPlaylistMedia.playlist_id)
-                .where(DBPlaylist.title.in_(["Watchlist", "Favoris"]))
-                .join(DBPlaylist, DBPlaylist.id == t_playlist_media.c.playlist_id)
                 .where(
                     DBPlaylist.title.in_(["Watchlist", "Favoris"]),
                     # These playlists can also hold series: the model only learns from movies
-                    t_playlist_media.c.movie_id.is_not(None),
+                    DBPlaylistMedia.movie_id.is_not(None),
                 )
             )
             swipe_feedback = (

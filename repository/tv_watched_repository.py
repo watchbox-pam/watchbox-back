@@ -5,7 +5,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from database.db import SessionLocal
 from database.models import Playlist as DBPlaylist
-from database.models import t_playlist_media
+from database.models import PlaylistMedia as DBPlaylistMedia
 from database.models import t_user_watched_episode as t_watched
 from repository.tv_cache import ensure_tv_in_db
 from domain.interfaces.repositories.i_tv_watched_repository import ITvWatchedRepository
@@ -75,7 +75,7 @@ class TvWatchedRepository(ITvWatchedRepository):
 
             # Already in the history: move it back to the top, like a movie reviewed again
             session.execute(
-                pg_insert(t_playlist_media)
+                pg_insert(DBPlaylistMedia)
                 .values(playlist_id=history_id, tv_id=tv_id, add_date=func.now())
                 .on_conflict_do_update(
                     index_elements=["playlist_id", "tv_id"],
@@ -90,9 +90,9 @@ class TvWatchedRepository(ITvWatchedRepository):
             if history_id is None:
                 return
             session.execute(
-                delete(t_playlist_media).where(
-                    t_playlist_media.c.playlist_id == history_id,
-                    t_playlist_media.c.tv_id == tv_id,
+                delete(DBPlaylistMedia).where(
+                    DBPlaylistMedia.playlist_id == history_id,
+                    DBPlaylistMedia.tv_id == tv_id,
                 )
             )
 
