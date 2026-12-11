@@ -526,19 +526,38 @@ class Review(Base):
         ForeignKeyConstraint(['tv_episode_id'], ['tv_episode.id'], name='comment_tv_episode_id_fkey'),
         ForeignKeyConstraint(['tv_id'], ['tv.id'], name='comment_tv_id_fkey'),
         ForeignKeyConstraint(['user_id'], ['user.id'], name='comment_user_id_fkey', ondelete='CASCADE'),
+        ForeignKeyConstraint(['parent_id'], ['review.id'], name='review_parent_id_fkey', ondelete='CASCADE'),
         PrimaryKeyConstraint('id', name='review_pkey'),
-        Index('uq_review_user_movie', 'user_id', 'movie_id', unique=True, postgresql_where=text('movie_id IS NOT NULL'))
+        Index('ix_review_parent_id', 'parent_id'),
+        # Une seule note par utilisateur et par film ; les commentaires (rating NULL) sont illimités
+        Index('uq_review_user_movie_rating', 'user_id', 'movie_id', unique=True,
+              postgresql_where=text('movie_id IS NOT NULL AND rating IS NOT NULL'))
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True, init=False)
-    rating: Mapped[int] = mapped_column(Integer, nullable=False)
     has_spoiler_warning: Mapped[bool] = mapped_column(Boolean, nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    rating: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     comment: Mapped[Optional[str]] = mapped_column(Text, comment='Contenu du commentaire', default=None)
     movie_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     tv_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     tv_episode_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+    # Commentaire auquel celui-ci répond (None = commentaire principal)
+    parent_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     created_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, server_default=text('now()'), init=False)
+
+
+class ReviewLike(Base):
+    __tablename__ = 'review_like'
+    __table_args__ = (
+        ForeignKeyConstraint(['review_id'], ['review.id'], name='review_like_review_id_fkey', ondelete='CASCADE'),
+        ForeignKeyConstraint(['user_id'], ['user.id'], name='review_like_user_id_fkey', ondelete='CASCADE'),
+        PrimaryKeyConstraint('review_id', 'user_id', name='review_like_pkey')
+    )
+
+    review_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=text('now()'), init=False)
 
 
 class Swipe(Base):

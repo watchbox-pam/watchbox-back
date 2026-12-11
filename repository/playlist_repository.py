@@ -37,7 +37,7 @@ class PlaylistRepository(IPlaylistRepository):
                     id=playlist.id,
                     user_id=playlist.user_id,
                     title=playlist.title,
-                    created_at=datetime.datetime.now(datetime.UTC),
+                    created_at=datetime.datetime.now(datetime.timezone.utc),
                     is_private=playlist.is_private,
                     user=user
                 )

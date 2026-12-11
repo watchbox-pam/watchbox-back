@@ -1,8 +1,11 @@
+import datetime
+import uuid
 from typing import List
 
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.interfaces.repositories.i_review_repository import IReviewRepository
 from domain.interfaces.services.i_review_service import IReviewService
+from domain.models.playlist import Playlist
 from domain.models.review import Review
 
 
@@ -20,6 +23,19 @@ class ReviewService(IReviewService):
                 user_history_id = str(item.id)
                 break
 
+        # Compte sans playlist « Historique » (création à l'inscription échouée) : on la recrée
+        if not user_history_id:
+            history = Playlist(
+                id=str(uuid.uuid4()),
+                user_id=str(review.userId),
+                title="Historique",
+                created_at=datetime.datetime.now(datetime.timezone.utc),
+                is_private=True,
+            )
+            if not self.playlist_repository.create_playlist(history):
+                raise Exception("Impossible de créer la playlist Historique")
+            user_history_id = history.id
+
         user_history = self.playlist_repository.get_playlist_medias(user_history_id)
         movie_in_history: bool = next((True for ele in user_history if ele.movie_id == review.movieId), False)
 
@@ -30,5 +46,8 @@ class ReviewService(IReviewService):
 
         return self.repository.create_review(review)
 
-    def get_reviews_by_media(self, media_id: int) -> List[Review]:
-        return self.repository.get_reviews_by_media(media_id)
+    def get_reviews_by_media(self, media_id: int, current_user_id: str) -> List[Review]:
+        return self.repository.get_reviews_by_media(media_id, current_user_id)
+
+    def toggle_like(self, review_id: int, user_id: str) -> dict:
+        return self.repository.toggle_like(review_id, user_id)
