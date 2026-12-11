@@ -11,13 +11,14 @@ class SearchRepository(ISearchRepository):
 
     def search_all(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> Dict[str, List[Dict[str, Any]]]:
         movies = self.search_movies(search_term, providers, include_adult)
+        tv = self.search_tv(search_term, providers, include_adult)
         people = self.search_actors(search_term, include_adult)
         users = self.search_users(search_term)
 
         return {
             "movies": movies,
             "people": people,
-            "tv": [],
+            "tv": tv,
             "users": users,
         }
 
@@ -59,6 +60,42 @@ class SearchRepository(ISearchRepository):
         movies.sort(key=lambda x: x['popularity'], reverse=True)
 
         return movies
+
+    def search_tv(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> List[Dict[str, Any]]:
+        adult_str = "true" if include_adult else "false"
+        endpoint = f"/search/tv?query={search_term}&language=fr-FR&page=1&include_adult={adult_str}"
+        result = call_tmdb_api(endpoint)
+
+        series = []
+        if "results" in result:
+            for item in result["results"]:
+
+                if not item.get("poster_path"):
+                    continue
+                if not item.get("overview", "").strip():
+                    continue
+
+                # If providers filter is active, keep only the series available on one of them
+                if providers:
+                    provider_ids = [p.get("id") for p in self._get_providers("tv", item.get("id"))]
+                    if not set(providers).intersection(set(provider_ids)):
+                        continue
+
+                series.append({
+                    "id": item.get("id"),
+                    "name": item.get("name", ""),
+                    "original_name": item.get("original_name", ""),
+                    "poster_path": item.get("poster_path"),
+                    "first_air_date": item.get("first_air_date", ""),
+                    "overview": item.get("overview", ""),
+                    "vote_average": item.get("vote_average", 0),
+                    "media_type": "tv",
+                    "popularity": item.get("popularity", 0),
+                })
+
+        series.sort(key=lambda x: x['popularity'], reverse=True)
+
+        return series
 
     def search_actors(self, search_term: str, include_adult: bool = False) -> List[Dict[str, Any]]:
         people = []
@@ -148,7 +185,7 @@ class SearchRepository(ISearchRepository):
         if "results" in results:
             for item in results["results"]:
                 media_type = item.get("media_type")
-                if media_type not in ["movie", "person"]:
+                if media_type not in ["movie", "tv", "person"]:
                     continue
 
                 if media_type == "movie":
@@ -170,6 +207,25 @@ class SearchRepository(ISearchRepository):
                         "media_type": "movie",
                         "popularity": item.get("popularity", 0),
                         "release_date": item.get("release_date", "")
+                    })
+                elif media_type == "tv":
+
+                    if not item.get("poster_path"):
+                        continue
+
+                    if providers:
+                        provider_ids = [p.get("id") for p in self._get_providers("tv", item.get("id"))]
+                        if not set(providers).intersection(set(provider_ids)):
+                            continue
+
+                    suggestions.append({
+                        "id": item.get("id"),
+                        "name": item.get("name", ""),
+                        "original_name": item.get("original_name", ""),
+                        "poster_path": item.get("poster_path"),
+                        "media_type": "tv",
+                        "popularity": item.get("popularity", 0),
+                        "first_air_date": item.get("first_air_date", "")
                     })
                 elif media_type == "person":
 
@@ -203,10 +259,14 @@ class SearchRepository(ISearchRepository):
         return unique_suggestions
 
     def _get_movie_providers(self, movie_id: int) -> List[Dict[str, Any]]:
+        return self._get_providers("movie", movie_id)
+
+    def _get_providers(self, media_type: str, media_id: int) -> List[Dict[str, Any]]:
         """
-        Helper method to get providers for a specific movie
+        Helper method to get the French providers of a movie or a series
+        :param media_type: "movie" or "tv"
         """
-        endpoint = f"/movie/{movie_id}/watch/providers"
+        endpoint = f"/{media_type}/{media_id}/watch/providers"
         result = call_tmdb_api(endpoint)
 
         providers = []

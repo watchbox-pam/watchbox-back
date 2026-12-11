@@ -15,6 +15,9 @@ class SearchService(ISearchService):
     def search_movies(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> List[Dict[str, Any]]:
         return self.repository.search_movies(search_term, providers, include_adult)
 
+    def search_tv(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> List[Dict[str, Any]]:
+        return self.repository.search_tv(search_term, providers, include_adult)
+
     def search_actors(self, search_term: str, include_adult: bool = False) -> List[Dict[str, Any]]:
         return self.repository.search_actors(search_term, include_adult)
 

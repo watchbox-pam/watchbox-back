@@ -36,6 +36,19 @@ async def search_movies(
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+@search_router.get("/tv/{search_term}")
+async def search_tv(
+    search_term: str,
+    providers: Optional[List[int]] = Query(None),
+    include_adult: bool = Depends(get_adult_content),
+    service: ISearchService = Depends(get_search_service)
+):
+    try:
+        results = service.search_tv(search_term, providers, include_adult)
+        return results
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
 @search_router.get("/person/{search_term}")
 async def search_actors(
     search_term: str,
