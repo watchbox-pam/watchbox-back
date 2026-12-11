@@ -7,4 +7,5 @@ def to_summary(row) -> UserRelationSummary:
         username=row.username,
         profile_picture_path=row.profile_picture_path,
         followed_at=row.followed_at,
+        is_followed=row.is_followed
     )

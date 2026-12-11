@@ -270,14 +270,14 @@ class UserService(IUserService):
         return self.repository.follow_user(user_id, id_to_follow)
 
 
-    def get_user_relations(self, user_id: str):
+    def get_user_relations(self, user_id: str, current_user_id: str):
 
         try:
             if not is_valid_uuid(user_id):
                 raise HTTPException(status_code=400, detail="Cet id n'est pas un uuid valide")
 
-            followers = self.repository.get_followers(user_id)
-            following = self.repository.get_following(user_id)
+            followers = self.repository.get_followers(user_id, current_user_id)
+            following = self.repository.get_following(user_id, current_user_id)
 
             return { "followers": followers, "following": following }
 

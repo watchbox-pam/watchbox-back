@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy import false, func
 
 from sqlalchemy import select, exists, delete, insert, or_
+from sqlalchemy.orm import aliased
 
 from database.db import SessionLocal
 from database.models import Country as DBCountry
@@ -340,15 +341,26 @@ class UserRepository(IUserRepository):
             print("An error occured in repository : " + str(e))
             raise e
 
+    def _is_followed_by(self, current_user_id: str):
+        me = aliased(DBFollower)
+        return (
+            exists()
+            .where(
+                me.sender_id == current_user_id,
+                me.receiver_id == DBUser.id
+            )
+            .label("is_followed")
+        )
 
-    def get_followers(self, user_id: str) -> list[UserRelationSummary]:
+    def get_followers(self, user_id: str, current_user_id: str) -> list[UserRelationSummary]:
         with SessionLocal() as session:
             rows = session.execute(
                 select(
                     DBUser.id,
                     DBUser.username,
                     DBUser.profile_picture_path,
-                    DBFollower.followed_at
+                    DBFollower.followed_at,
+                    self._is_followed_by(current_user_id)
                 )
                 .join(DBFollower, DBFollower.sender_id == DBUser.id)
                 .where(DBFollower.receiver_id == user_id)
@@ -357,14 +369,15 @@ class UserRepository(IUserRepository):
 
             return [to_summary(r) for r in rows]
 
-    def get_following(self, user_id: str) -> list[UserRelationSummary]:
+    def get_following(self, user_id: str, current_user_id: str) -> list[UserRelationSummary]:
         with SessionLocal() as session:
             rows = session.execute(
                 select(
                     DBUser.id,
                     DBUser.username,
                     DBUser.profile_picture_path,
-                    DBFollower.followed_at
+                    DBFollower.followed_at,
+                    self._is_followed_by(current_user_id)
                 )
                 .join(DBFollower, DBFollower.receiver_id == DBUser.id)
                 .where(DBFollower.sender_id == user_id)

@@ -61,5 +61,5 @@ class IUserService(Protocol):
     def follow_user(self, user_id: str, id_to_follow: str) -> bool:
         ...
 
-    def get_user_relations(self, user_id: str):
+    def get_user_relations(self, user_id: str, current_user_id: str):
         ...

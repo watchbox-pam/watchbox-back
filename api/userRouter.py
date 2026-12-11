@@ -279,7 +279,7 @@ async def get_user_relations(
         service: IUserService = Depends(get_user_service)
 ):
     try:
-        return service.get_user_relations(user_id)
+        return service.get_user_relations(user_id, current_user_id)
     except HTTPException as error:
         print(error)
         raise error

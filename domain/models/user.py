@@ -43,6 +43,7 @@ class UserRelationSummary:
     username: str
     profile_picture_path: str
     followed_at: datetime
+    is_followed: bool
 
 
 

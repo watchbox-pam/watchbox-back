@@ -74,8 +74,8 @@ class IUserRepository(Protocol):
     def follow_user(self, current_user_id: str, user_id_to_follow: str) -> bool:
         ...
 
-    def get_followers(self, user_id: str) -> list[UserRelationSummary]:
+    def get_followers(self, user_id: str, current_user_id: str) -> list[UserRelationSummary]:
         ...
 
-    def get_following(self, user_id: str) -> list[UserRelationSummary]:
+    def get_following(self, user_id: str, current_user_id: str) -> list[UserRelationSummary]:
         ...
