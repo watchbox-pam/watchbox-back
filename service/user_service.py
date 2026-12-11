@@ -15,7 +15,7 @@ from domain.interfaces.repositories.i_user_repository import IUserRepository
 from domain.interfaces.services.i_user_service import IUserService
 from domain.models.authErrors import AccountConflictError, InvalidRegistrationTokenError
 from domain.models.googleRegistration import GoogleRegistration
-from domain.models.user import User
+from domain.models.user import User, UserProfile
 from domain.models.userLogin import UserLogin
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
@@ -105,8 +105,12 @@ class UserService(IUserService):
             raise Exception("La création de l'utilisateur a échoué")
 
 
-    def get_user_by_id(self, id: str) -> Optional[User]:
-        user = self.repository.get_user_by_id(id)
+    def get_user_profile(self, id: str, current_user_id: str) -> Optional[UserProfile]:
+
+        if not is_valid_uuid(id):
+            raise HTTPException(status_code=400, detail="Cet id n'est pas un uuid valide")
+
+        user = self.repository.get_user_profile(id, current_user_id)
         return user
 
 
@@ -264,6 +268,21 @@ class UserService(IUserService):
             raise HTTPException(status_code=400, detail="Vous ne pouvez pas vous suivre vous même")
 
         return self.repository.follow_user(user_id, id_to_follow)
+
+
+    def get_user_relations(self, user_id: str, current_user_id: str):
+
+        try:
+            if not is_valid_uuid(user_id):
+                raise HTTPException(status_code=400, detail="Cet id n'est pas un uuid valide")
+
+            followers = self.repository.get_followers(user_id, current_user_id)
+            following = self.repository.get_following(user_id, current_user_id)
+
+            return { "followers": followers, "following": following }
+
+        except Exception as error:
+            raise error
 
 
     # ---------- Connexion / inscription avec Google ou Apple ----------

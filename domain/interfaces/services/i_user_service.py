@@ -1,7 +1,7 @@
 from typing import Protocol, Optional
 
 from domain.models.googleRegistration import GoogleRegistration
-from domain.models.user import User
+from domain.models.user import User, UserProfile
 from domain.models.userLogin import UserLogin
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
@@ -21,7 +21,7 @@ class IUserService(Protocol):
     def login_user(self, user: UserLogin) -> dict:
         ...
 
-    def get_user_by_id(self, id: str) -> Optional[User]:
+    def get_user_profile(self, id: str, current_user_id: str) -> Optional[UserProfile]:
         ...
 
     def verify_user(self, user: UserVerification) -> bool:
@@ -59,4 +59,7 @@ class IUserService(Protocol):
         ...
 
     def follow_user(self, user_id: str, id_to_follow: str) -> bool:
+        ...
+
+    def get_user_relations(self, user_id: str, current_user_id: str):
         ...

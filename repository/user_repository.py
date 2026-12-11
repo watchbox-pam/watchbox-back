@@ -4,17 +4,20 @@ from typing import Optional
 from sqlalchemy import false, func
 
 from sqlalchemy import select, exists, delete, insert, or_
+from sqlalchemy.orm import aliased
 
 from database.db import SessionLocal
 from database.models import Country as DBCountry
 from database.models import User as DBUser
 from database.models import UserIdentity as DBUserIdentity
 from domain.interfaces.repositories.i_user_repository import IUserRepository
-from domain.models.user import User
+from domain.models.user import UserRelationSummary, User, UserProfile
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
 from domain.models.userVerification import UserVerification
 from database.models import Follower as DBFollower
+from domain.mappers.user_relation_mapper import to_summary
+from domain.mappers.profile_mapper import to_profile
 
 class UserRepository(IUserRepository):
     def create_user(self, user: UserSignup, password_reset_token: str, verification_code: str, verification_code_token: str) -> bool:
@@ -167,6 +170,39 @@ class UserRepository(IUserRepository):
         return user
 
 
+    def get_user_profile(self, id: str, current_user_id: str) -> Optional[UserProfile]:
+        with SessionLocal() as session:
+            is_followed = (
+                exists()
+                .where(
+                    DBFollower.sender_id == current_user_id,
+                    DBFollower.receiver_id == DBUser.id,
+                )
+                .label("is_followed")
+            )
+
+            row = session.execute(
+                select(
+                    DBUser.id,
+                    DBUser.username,
+                    DBUser.email,
+                    DBUser.profile_picture_path,
+                    DBUser.country_iso,
+                    DBUser.banner_path,
+                    DBUser.is_private,
+                    DBUser.history_private,
+                    DBUser.adult_content,
+                    DBUser.birthdate,
+                    DBUser.last_connection,
+                    DBUser.created_at,
+                    is_followed,
+                ).where(DBUser.id == id)
+            ).first()
+
+            if row is None:
+                return None
+
+            return to_profile(current_user_id, row)
 
 
     def verify_user_by_code(self, user_verification: UserVerification) -> str:
@@ -305,19 +341,50 @@ class UserRepository(IUserRepository):
             print("An error occured in repository : " + str(e))
             raise e
 
+    def _is_followed_by(self, current_user_id: str):
+        me = aliased(DBFollower)
+        return (
+            exists()
+            .where(
+                me.sender_id == current_user_id,
+                me.receiver_id == DBUser.id
+            )
+            .label("is_followed")
+        )
 
-    # def get_user_relations(self, current_user_id: str) -> []:
-    #     try:
-    #         with SessionLocal() as session:
-    #             relations = session.scalars(
-    #                 select(DBFollower).where(
-    #                     or_(DBFollower.sender_id == current_user_id, DBFollower.receiver_id == current_user_id)
-    #                 )
-    #             ).all()
-    #         return relations
-    #     except Exception as e:
-    #         print("An error occured in repository : " + str(e))
-    #         return False
+    def get_followers(self, user_id: str, current_user_id: str) -> list[UserRelationSummary]:
+        with SessionLocal() as session:
+            rows = session.execute(
+                select(
+                    DBUser.id,
+                    DBUser.username,
+                    DBUser.profile_picture_path,
+                    DBFollower.followed_at,
+                    self._is_followed_by(current_user_id)
+                )
+                .join(DBFollower, DBFollower.sender_id == DBUser.id)
+                .where(DBFollower.receiver_id == user_id)
+                .order_by(DBFollower.followed_at.desc())
+            ).all()
+
+            return [to_summary(r) for r in rows]
+
+    def get_following(self, user_id: str, current_user_id: str) -> list[UserRelationSummary]:
+        with SessionLocal() as session:
+            rows = session.execute(
+                select(
+                    DBUser.id,
+                    DBUser.username,
+                    DBUser.profile_picture_path,
+                    DBFollower.followed_at,
+                    self._is_followed_by(current_user_id)
+                )
+                .join(DBFollower, DBFollower.receiver_id == DBUser.id)
+                .where(DBFollower.sender_id == user_id)
+                .order_by(DBFollower.followed_at.desc())
+            ).all()
+
+            return [to_summary(r) for r in rows]
 
 
     # ---------- Connexion via un fournisseur externe (Google, Apple) ----------

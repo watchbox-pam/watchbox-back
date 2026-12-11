@@ -35,3 +35,30 @@ class UserSearchResult:
     id: uuid.UUID
     username: str
     profile_picture_path: str
+
+
+@dataclass(frozen=True)
+class UserRelationSummary:
+    id: uuid.UUID
+    username: str
+    profile_picture_path: str
+    followed_at: datetime
+    is_followed: bool
+
+
+
+@dataclass(frozen=True)
+class UserProfile:
+    id: uuid.UUID
+    username: str
+    email: str | None
+    country: str
+    profile_picture_path: str
+    banner_path: str
+    is_private: bool
+    history_private: bool
+    adult_content: bool
+    birthdate: date | None
+    last_connection: datetime
+    created_at: datetime
+    is_followed: bool = False
