@@ -50,8 +50,9 @@ async def create_review(
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+# def (et non async def) : le repository est synchrone, FastAPI l'exécute dans son threadpool
 @review_router.get("/movie/{movie_id}")
-async def get_reviews(
+def get_reviews(
     movie_id: int,
     user_id: str = Depends(check_jwt_token),
     service: IReviewService = Depends(get_review_service)
@@ -63,7 +64,7 @@ async def get_reviews(
         raise HTTPException(status_code=400, detail=str(error))
 
 @review_router.post("/{review_id}/like")
-async def toggle_like(
+def toggle_like(
     review_id: int,
     user_id: str = Depends(check_jwt_token),
     service: IReviewService = Depends(get_review_service)
