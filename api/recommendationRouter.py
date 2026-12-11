@@ -20,6 +20,24 @@ def get_recommendation_service() -> IRecommendationService:
 def get_current_user(user_id: str = Depends(check_jwt_token)):
     return user_id
 
+@recommendation_router.get("/because-you-liked")
+def get_because_you_liked(
+    user_id: str = Depends(get_current_user),
+    include_adult: bool = Depends(get_adult_content),
+    service: IRecommendationService = Depends(get_recommendation_service),
+    limit: int = Query(20, ge=1, le=50)
+):
+    return service.get_because_you_liked(user_id, limit=limit, include_adult=include_adult)
+
+@recommendation_router.get("/home")
+def get_home_recommendations(
+    user_id: str = Depends(get_current_user),
+    include_adult: bool = Depends(get_adult_content),
+    service: IRecommendationService = Depends(get_recommendation_service),
+    limit: int = Query(20, ge=1, le=50)
+):
+    return service.get_recommendations(None, user_id, limit=limit, include_adult=include_adult)
+
 @recommendation_router.get("/recommended/{emotion}")
 async def get_recommended_movies(
     emotion: Emotion,
