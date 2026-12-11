@@ -19,9 +19,12 @@ class TvWatchedService(ITvWatchedService):
     def find_watched(self, user_id: str, tv_id: int) -> list[dict]:
         return self.watched_repository.find_watched(user_id, tv_id)
 
-    def mark_episode(self, user_id: str, tv_id: int, season_number: int, episode_number: int) -> list[dict]:
+    def mark_episode(self, user_id: str, tv_id: int, season_number: int, episode_number: int) -> Optional[list[dict]]:
         # The runtime is saved with the episode: the time spent on series is computed without TMDB
-        episode = self.tv_repository.find_episode(tv_id, season_number, episode_number) or {}
+        episode = self.tv_repository.find_episode(tv_id, season_number, episode_number)
+        if not episode:
+            return None
+
         self.watched_repository.add_watched(user_id, tv_id, [(season_number, episode_number, episode.get("runtime"))])
         self.watched_repository.add_to_history(user_id, tv_id)
         return self.find_watched(user_id, tv_id)

@@ -44,15 +44,16 @@ def get_tv_by_id(tv_id: int, include_adult: bool = Depends(get_adult_content), s
 
 
 @tv_router.get("/id/{tv_id}/season/{season_number}")
-def get_tv_season(tv_id: int, season_number: int, service: ITvService = Depends(get_tv_service)):
+def get_tv_season(tv_id: int, season_number: int, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
     """
         Returns the details of a season of a TV series, with its episodes
         :param tv_id: the TMDB id of the series
         :param season_number: the number of the season (0 = specials)
+        :param include_adult: whether adult content is included
         :param service: the service to call to get the info
         :return: the details of the season / or a 404 error if it does not exist
         """
-    season = service.find_season(tv_id, season_number)
+    season = service.find_season(tv_id, season_number, include_adult)
     if season:
         return season
     else:
@@ -60,16 +61,17 @@ def get_tv_season(tv_id: int, season_number: int, service: ITvService = Depends(
 
 
 @tv_router.get("/id/{tv_id}/season/{season_number}/episode/{episode_number}")
-def get_tv_episode(tv_id: int, season_number: int, episode_number: int, service: ITvService = Depends(get_tv_service)):
+def get_tv_episode(tv_id: int, season_number: int, episode_number: int, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
     """
         Returns the details of an episode of a TV series
         :param tv_id: the TMDB id of the series
         :param season_number: the number of the season
         :param episode_number: the number of the episode in the season
+        :param include_adult: whether adult content is included
         :param service: the service to call to get the info
         :return: the details of the episode / or a 404 error if it does not exist
         """
-    episode = service.find_episode(tv_id, season_number, episode_number)
+    episode = service.find_episode(tv_id, season_number, episode_number, include_adult)
     if episode:
         return episode
     else:
@@ -125,8 +127,12 @@ def get_tv_watched(tv_id: int, user_id: str = Depends(check_jwt_token), service:
 def mark_tv_episode_watched(tv_id: int, season_number: int, episode_number: int, user_id: str = Depends(check_jwt_token), service: ITvWatchedService = Depends(get_tv_watched_service)):
     """
         Marks an episode as watched
+        :return: the updated list / or a 404 error if the episode does not exist
         """
-    return service.mark_episode(user_id, tv_id, season_number, episode_number)
+    watched = service.mark_episode(user_id, tv_id, season_number, episode_number)
+    if watched is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    return watched
 
 
 @tv_router.delete("/id/{tv_id}/season/{season_number}/episode/{episode_number}/watched")

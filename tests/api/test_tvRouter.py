@@ -154,7 +154,7 @@ class TestTvRouter:
         assert data["season_number"] == 1
         assert data["serie_name"] == "Game of Thrones"
         assert len(data["episodes"]) == 1
-        mock_tv_service.find_season.assert_called_once_with(1399, 1)
+        mock_tv_service.find_season.assert_called_once_with(1399, 1, False)
 
     # Test de la route pour récupérer une saison qui n'existe pas
     def test_get_tv_season_not_found(self, client, mock_tv_service):
@@ -164,7 +164,7 @@ class TestTvRouter:
 
         assert response.status_code == 404
         assert response.json()["detail"] == "Season not found"
-        mock_tv_service.find_season.assert_called_once_with(1399, 42)
+        mock_tv_service.find_season.assert_called_once_with(1399, 42, False)
 
     # Test de la route pour récupérer un épisode
     def test_get_tv_episode(self, client, mock_tv_service):
@@ -175,7 +175,7 @@ class TestTvRouter:
         assert data["name"] == "L'hiver vient"
         assert data["previous_episode"] is None
         assert data["next_episode"] == {"season_number": 1, "episode_number": 2}
-        mock_tv_service.find_episode.assert_called_once_with(1399, 1, 1)
+        mock_tv_service.find_episode.assert_called_once_with(1399, 1, 1, False)
 
     # Test de la route pour récupérer un épisode qui n'existe pas
     def test_get_tv_episode_not_found(self, client, mock_tv_service):
@@ -185,7 +185,7 @@ class TestTvRouter:
 
         assert response.status_code == 404
         assert response.json()["detail"] == "Episode not found"
-        mock_tv_service.find_episode.assert_called_once_with(1399, 1, 99)
+        mock_tv_service.find_episode.assert_called_once_with(1399, 1, 99, False)
 
     # Test de la route pour récupérer les séries populaires de la semaine
     def test_get_tv_by_time_window(self, client, mock_tv_service):
@@ -264,6 +264,15 @@ class TestTvWatchedRouter:
         assert response.status_code == 200
         assert response.json() == WATCHED
         mock_watched_service.mark_episode.assert_called_once_with(USER_ID, 1399, 1, 2)
+
+    # Test pour marquer un épisode qui n'existe pas
+    def test_mark_episode_not_found(self, client, mock_watched_service):
+        mock_watched_service.mark_episode.return_value = None
+
+        response = client.put("/tv/id/1399/season/1/episode/99/watched")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Episode not found"
 
     # Test pour marquer un épisode comme non vu
     def test_unmark_episode(self, client, mock_watched_service):

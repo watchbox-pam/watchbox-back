@@ -42,15 +42,16 @@ class TvService(ITvService):
             **self._providers(tv),
         }
 
-    def find_season(self, tv_id: int, season_number: int) -> Optional[dict]:
-        # The series gives what the season doesn't have: its name, genres and age rating
+    def find_season(self, tv_id: int, season_number: int, include_adult: bool) -> Optional[dict]:
+        # The series gives what the season doesn't have: its name, genres and age rating.
+        # It also applies the adult filter: no season of an adult series if adult content is off.
         with ThreadPoolExecutor() as executor:
             f_season = executor.submit(self.repository.find_season, tv_id, season_number)
-            f_tv = executor.submit(self.repository.find_by_id, tv_id, True)
+            f_tv = executor.submit(self.repository.find_by_id, tv_id, include_adult)
 
         season = f_season.result()
-        tv = f_tv.result() or {}
-        if not season:
+        tv = f_tv.result()
+        if not season or not tv:
             return None
 
         episodes = [self._episode(e) for e in season.get("episodes") or []]
@@ -67,7 +68,7 @@ class TvService(ITvService):
             "vote_average": season.get("vote_average"),
             "serie_name": tv.get("name"),
             "genres": tv.get("genres") or [],
-            "age_restriction": self._age_restriction(tv) if tv else None,
+            "age_restriction": self._age_restriction(tv),
             "first_episode_date": min(air_dates) if air_dates else None,
             "last_episode_date": max(air_dates) if air_dates else None,
             "total_runtime": sum(e["runtime"] or 0 for e in episodes),
@@ -76,17 +77,18 @@ class TvService(ITvService):
             "video_key": self._trailer_key(season),
         }
 
-    def find_episode(self, tv_id: int, season_number: int, episode_number: int) -> Optional[dict]:
-        # The series and the season give the context: names, age rating, previous / next episode
+    def find_episode(self, tv_id: int, season_number: int, episode_number: int, include_adult: bool) -> Optional[dict]:
+        # The series and the season give the context: names, age rating, previous / next episode.
+        # The series also applies the adult filter, like for its seasons.
         with ThreadPoolExecutor() as executor:
             f_episode = executor.submit(self.repository.find_episode, tv_id, season_number, episode_number)
             f_season = executor.submit(self.repository.find_season, tv_id, season_number)
-            f_tv = executor.submit(self.repository.find_by_id, tv_id, True)
+            f_tv = executor.submit(self.repository.find_by_id, tv_id, include_adult)
 
         episode = f_episode.result()
         season = f_season.result() or {}
-        tv = f_tv.result() or {}
-        if not episode:
+        tv = f_tv.result()
+        if not episode or not tv:
             return None
 
         credits = episode.get("credits") or {}
@@ -100,7 +102,7 @@ class TvService(ITvService):
             "vote_count": episode.get("vote_count"),
             "serie_name": tv.get("name"),
             "season_name": season.get("name"),
-            "age_restriction": self._age_restriction(tv) if tv else None,
+            "age_restriction": self._age_restriction(tv),
             "directors": [c for c in crew if c.get("job") == "Director"],
             "writers": [c for c in crew if c.get("job") in ("Writer", "Screenplay", "Teleplay", "Story")],
             "casting": (credits.get("cast") or [])[:CASTING_SIZE],

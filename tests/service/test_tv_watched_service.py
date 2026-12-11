@@ -44,6 +44,14 @@ class TestTvWatchedService:
         watched_repository.add_to_history.assert_called_once_with(USER_ID, 1399)
         assert result == [{"season_number": 1, "episode_number": 1}]
 
+    # Un épisode inconnu de TMDB n'est pas enregistré
+    def test_mark_episode_not_found(self, service, watched_repository, tv_repository):
+        tv_repository.find_episode.return_value = None
+
+        assert service.mark_episode(USER_ID, 1399, 1, 99) is None
+        watched_repository.add_watched.assert_not_called()
+        watched_repository.add_to_history.assert_not_called()
+
     # Démarquer un épisode le supprime puis renvoie la liste à jour
     def test_unmark_episode(self, service, watched_repository):
         service.unmark_episode(USER_ID, 1399, 1, 1)
