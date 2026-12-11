@@ -3,8 +3,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import Mock
 
-from api.tvRouter import tv_router, get_tv_service
-from api.auth.verify_auth_token import get_adult_content
+from api.tvRouter import tv_router, get_tv_service, get_tv_watched_service
+from api.auth.verify_auth_token import check_jwt_token, get_adult_content
 from domain.models.tv import PopularTvList
 
 
@@ -68,14 +68,32 @@ def mock_tv_service():
     return service
 
 
+USER_ID = "11111111-1111-1111-1111-111111111111"
+WATCHED = [{"season_number": 1, "episode_number": 1}, {"season_number": 1, "episode_number": 2}]
+
+
+# Fixture pour simuler le service des épisodes vus
+@pytest.fixture
+def mock_watched_service():
+    service = Mock()
+    service.find_watched.return_value = WATCHED
+    service.mark_episode.return_value = WATCHED
+    service.unmark_episode.return_value = WATCHED[:1]
+    service.mark_season.return_value = WATCHED
+    service.unmark_season.return_value = []
+    return service
+
+
 # Fixture pour l'application FastAPI avec dépendances simulées
 @pytest.fixture
-def test_app(mock_tv_service):
+def test_app(mock_tv_service, mock_watched_service):
     app = FastAPI()
 
     # Injection de dépendances pour utiliser le service simulé
     app.dependency_overrides[get_tv_service] = lambda: mock_tv_service
+    app.dependency_overrides[get_tv_watched_service] = lambda: mock_watched_service
     app.dependency_overrides[get_adult_content] = lambda: False
+    app.dependency_overrides[check_jwt_token] = lambda: USER_ID
 
     app.include_router(tv_router)
     return app
@@ -203,3 +221,54 @@ class TestTvRouter:
 
         assert response.status_code == 422
         mock_tv_service.find_by_time_window.assert_not_called()
+
+
+class TestTvWatchedRouter:
+
+    # Test de la liste des épisodes vus d'une série
+    def test_get_watched(self, client, mock_watched_service):
+        response = client.get("/tv/id/1399/watched")
+
+        assert response.status_code == 200
+        assert response.json() == WATCHED
+        mock_watched_service.find_watched.assert_called_once_with(USER_ID, 1399)
+
+    # Test pour marquer un épisode comme vu
+    def test_mark_episode(self, client, mock_watched_service):
+        response = client.put("/tv/id/1399/season/1/episode/2/watched")
+
+        assert response.status_code == 200
+        assert response.json() == WATCHED
+        mock_watched_service.mark_episode.assert_called_once_with(USER_ID, 1399, 1, 2)
+
+    # Test pour marquer un épisode comme non vu
+    def test_unmark_episode(self, client, mock_watched_service):
+        response = client.delete("/tv/id/1399/season/1/episode/2/watched")
+
+        assert response.status_code == 200
+        assert response.json() == WATCHED[:1]
+        mock_watched_service.unmark_episode.assert_called_once_with(USER_ID, 1399, 1, 2)
+
+    # Test pour marquer une saison entière comme vue
+    def test_mark_season(self, client, mock_watched_service):
+        response = client.put("/tv/id/1399/season/1/watched")
+
+        assert response.status_code == 200
+        mock_watched_service.mark_season.assert_called_once_with(USER_ID, 1399, 1)
+
+    # Test pour marquer une saison qui n'existe pas
+    def test_mark_season_not_found(self, client, mock_watched_service):
+        mock_watched_service.mark_season.return_value = None
+
+        response = client.put("/tv/id/1399/season/42/watched")
+
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Season not found"
+
+    # Test pour marquer une saison entière comme non vue
+    def test_unmark_season(self, client, mock_watched_service):
+        response = client.delete("/tv/id/1399/season/1/watched")
+
+        assert response.status_code == 200
+        assert response.json() == []
+        mock_watched_service.unmark_season.assert_called_once_with(USER_ID, 1399, 1)

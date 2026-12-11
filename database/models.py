@@ -566,3 +566,19 @@ t_user_media_provider = Table(
     ForeignKeyConstraint(['media_provider_id'], ['media_provider.id'], name='user_media_provider_media_provider_id_fkey', ondelete='CASCADE'),
     PrimaryKeyConstraint('user_id', 'media_provider_id', name='user_media_provider_pkey')
 )
+
+
+# Épisodes de séries vus par un utilisateur.
+# Pas de clé étrangère vers tv / tv_episode : les séries viennent de TMDB et ne sont pas en base.
+t_user_watched_episode = Table(
+    'user_watched_episode', Base.metadata,
+    Column('user_id', Uuid, nullable=False),
+    Column('tv_id', Integer, nullable=False),
+    Column('season_number', Integer, nullable=False),
+    Column('episode_number', Integer, nullable=False),
+    Column('watched_at', DateTime, server_default=text('now()'), nullable=False),
+    # Durée de l'épisode en minutes (TMDB), pour le temps passé sur les séries
+    Column('runtime', Integer),
+    ForeignKeyConstraint(['user_id'], ['user.id'], name='user_watched_episode_user_id_fkey', ondelete='CASCADE'),
+    PrimaryKeyConstraint('user_id', 'tv_id', 'season_number', 'episode_number', name='user_watched_episode_pkey')
+)
