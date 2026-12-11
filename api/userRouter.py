@@ -93,25 +93,14 @@ def register_with_google(registration: GoogleRegistration, service: IUserService
 
 
 @user_router.get("/profile/{user_id}")
-async def get_user_by_id(user_id: str, service: IUserService = Depends(get_user_service)):
+async def get_user_profile(user_id: str,
+                            current_user_id: str = Depends(check_jwt_token),
+                           service: IUserService = Depends(get_user_service)):
     try:
         id_str: str = str(user_id)
-        user = service.get_user_by_id(id_str)
-        if user:
-            return {
-                "id": user.id,
-                "username": user.username,
-                "email": user.email,
-                "country": user.country_iso,
-                "profile_picture_path": user.profile_picture_path,
-                "banner_path": user.banner_path,
-                "is_private": user.is_private,
-                "history_private": user.history_private,
-                "adult_content": user.adult_content,
-                "birthdate": user.birthdate,
-                "last_connection": user.last_connection,
-                "created_at": user.created_at
-            }
+        user_profile = service.get_user_profile(id_str, current_user_id)
+        if user_profile:
+            return user_profile
         else:
             raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
     except HTTPException as error:
@@ -238,6 +227,23 @@ async def follow_user(user_id_to_follow: UserIdToFollow,
         raise HTTPException(status_code=400, detail=str(error))
 
 
-# @user_router.get("/{user_id}/relations")
-# async def get_user_relations():
-#     pass
+@user_router.get("/{user_id}/relations")
+async def get_user_relations(
+        user_id: str,
+        current_user_id: str = Depends(check_jwt_token),
+        service: IUserService = Depends(get_user_service)
+):
+    try:
+        user_relations = service.get_user_relations(user_id)
+
+        if not user_relations:
+            raise Exception("Une erreur est survenue durant la récupération des relations")
+
+        return user_relations
+
+    except HTTPException as error:
+        print(error)
+        raise error
+    except Exception as error:
+        print(error)
+        raise HTTPException(status_code=400, detail=str(error))

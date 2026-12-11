@@ -2,7 +2,7 @@ from typing import Protocol, Optional
 
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
-from domain.models.user import User
+from domain.models.user import User, UserRelationSummary, UserProfile
 from domain.models.userVerification import UserVerification
 
 
@@ -17,6 +17,9 @@ class IUserRepository(Protocol):
         ...
 
     def get_user_by_id(self, id: str) -> Optional[User]:
+        ...
+
+    def get_user_profile(self, id: str, current_user_id: str) -> Optional[UserProfile]:
         ...
 
     def verify_user_by_code(self, user_verification: UserVerification) -> str:
@@ -61,4 +64,10 @@ class IUserRepository(Protocol):
 
 
     def follow_user(self, current_user_id: str, user_id_to_follow: str) -> bool:
+        ...
+
+    def get_followers(self, user_id: str) -> list[UserRelationSummary]:
+        ...
+
+    def get_following(self, user_id: str) -> list[UserRelationSummary]:
         ...
