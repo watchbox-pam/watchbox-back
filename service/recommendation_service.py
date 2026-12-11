@@ -195,10 +195,11 @@ class RecommendationService(IRecommendationService):
         user_history   = f_history.result()   or []
         user_favorites = f_favorites.result() or []
 
-        watchlist_ids       = [m.movie_id for m in user_watchlist]
-        playlist_history_ids = [m.movie_id for m in user_history]
+        # Playlists can also hold series (movie_id is None): recommendations only use movies
+        watchlist_ids       = [m.movie_id for m in user_watchlist if m.movie_id is not None]
+        playlist_history_ids = [m.movie_id for m in user_history if m.movie_id is not None]
         history_ids         = list(dict.fromkeys(playlist_history_ids + swipe_ids))
-        favorites_ids       = [m.movie_id for m in user_favorites]
+        favorites_ids       = [m.movie_id for m in user_favorites if m.movie_id is not None]
 
         if self._is_cold_start(user_id, watchlist_ids, history_ids, favorites_ids):
             print(f"Cold start détecté pour user {user_id}")
