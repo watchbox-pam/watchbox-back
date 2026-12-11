@@ -15,6 +15,8 @@ from service.tv_watched_service import TvWatchedService
 
 tv_router = APIRouter(prefix="/tv", tags=["TV"])
 
+# All handlers are in "def" (not "async def"): the services and repositories are synchronous
+# (SQLAlchemy, requests to TMDB), FastAPI runs them in a threadpool without blocking the event loop.
 
 def get_tv_service() -> ITvService:
     repository: ITvRepository = TvRepository()
@@ -26,7 +28,7 @@ def get_tv_watched_service() -> ITvWatchedService:
 
 
 @tv_router.get("/id/{tv_id}")
-async def get_tv_by_id(tv_id: int, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
+def get_tv_by_id(tv_id: int, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
     """
         Returns the details for a TV series based on its id
         :param tv_id: the TMDB id of the series
@@ -42,7 +44,7 @@ async def get_tv_by_id(tv_id: int, include_adult: bool = Depends(get_adult_conte
 
 
 @tv_router.get("/id/{tv_id}/season/{season_number}")
-async def get_tv_season(tv_id: int, season_number: int, service: ITvService = Depends(get_tv_service)):
+def get_tv_season(tv_id: int, season_number: int, service: ITvService = Depends(get_tv_service)):
     """
         Returns the details of a season of a TV series, with its episodes
         :param tv_id: the TMDB id of the series
@@ -58,7 +60,7 @@ async def get_tv_season(tv_id: int, season_number: int, service: ITvService = De
 
 
 @tv_router.get("/id/{tv_id}/season/{season_number}/episode/{episode_number}")
-async def get_tv_episode(tv_id: int, season_number: int, episode_number: int, service: ITvService = Depends(get_tv_service)):
+def get_tv_episode(tv_id: int, season_number: int, episode_number: int, service: ITvService = Depends(get_tv_service)):
     """
         Returns the details of an episode of a TV series
         :param tv_id: the TMDB id of the series
@@ -75,7 +77,7 @@ async def get_tv_episode(tv_id: int, season_number: int, episode_number: int, se
 
 
 @tv_router.get("/popular/{time_window}")
-async def get_tv_by_time_window(time_window: Literal["day", "week"], page: int = 1, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
+def get_tv_by_time_window(time_window: Literal["day", "week"], page: int = 1, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
     """
         Returns the trending TV series for a time window
         :param time_window: "day" or "week"
@@ -92,7 +94,7 @@ async def get_tv_by_time_window(time_window: Literal["day", "week"], page: int =
 
 
 @tv_router.get("/genres/{genre}")
-async def get_tv_by_genre(genre: int, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
+def get_tv_by_genre(genre: int, include_adult: bool = Depends(get_adult_content), service: ITvService = Depends(get_tv_service)):
     """
         Returns the most popular series of a genre
         :param genre: the TMDB id of a series genre (e.g. 10759 = Action & Adventure, 35 = Comédie, 18 = Drame)
@@ -108,8 +110,6 @@ async def get_tv_by_genre(genre: int, include_adult: bool = Depends(get_adult_co
 
 
 # Watched episodes of the logged-in user.
-# Handlers in "def" (not "async def"): the repositories are synchronous (SQLAlchemy, requests to TMDB),
-# FastAPI runs them in a threadpool without blocking the event loop.
 # Every write returns the updated list of watched episodes of the series.
 
 @tv_router.get("/id/{tv_id}/watched")
