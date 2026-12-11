@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter
 from fastapi.params import Depends
 from starlette.exceptions import HTTPException
@@ -84,6 +86,49 @@ def register_with_google(registration: GoogleRegistration, service: IUserService
     """Fin de l'inscription avec Google : pseudo, date de naissance et pays. Renvoie le même contenu que /users/login."""
     try:
         return service.register_with_google(registration)
+    except InvalidRegistrationTokenError as error:
+        raise HTTPException(status_code=401, detail=str(error))
+    except AccountConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+class AppleLoginRequest(BaseModel):
+    identity_token: str
+    # Nonce brut généré par l'app (Apple a reçu son SHA-256)
+    nonce: str
+    # Prénom fourni par Apple à l'app, uniquement à la première connexion
+    given_name: Optional[str] = None
+    # Code à usage unique (5 min), échangé contre un refresh token pour révoquer le lien à la suppression du compte
+    authorization_code: Optional[str] = None
+
+
+@user_router.post("/auth/apple")
+def login_with_apple(request: AppleLoginRequest, service: IUserService = Depends(get_user_service)):
+    """
+    Connexion avec Apple (iOS). Mêmes réponses que /users/auth/google :
+    - {"status": "logged_in", ...} ou {"status": "registration_required", ...}
+      puis l'app appelle /users/auth/apple/register
+    """
+    try:
+        return service.login_with_apple(request.identity_token, request.nonce, request.given_name,
+                                        request.authorization_code)
+    except InvalidExternalTokenError as error:
+        print(f"[APPLE AUTH] {error}")
+        raise HTTPException(status_code=401, detail="Connexion Apple invalide, veuillez réessayer")
+    except ExternalAuthUnavailableError as error:
+        print(f"[APPLE AUTH] {error}")
+        raise HTTPException(status_code=503, detail="La connexion avec Apple est momentanément indisponible, réessayez dans quelques instants")
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@user_router.post("/auth/apple/register")
+def register_with_apple(registration: GoogleRegistration, service: IUserService = Depends(get_user_service)):
+    """Fin de l'inscription avec Apple : mêmes données et réponses que /users/auth/google/register."""
+    try:
+        return service.register_with_apple(registration)
     except InvalidRegistrationTokenError as error:
         raise HTTPException(status_code=401, detail=str(error))
     except AccountConflictError as error:
