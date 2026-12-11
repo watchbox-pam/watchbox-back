@@ -49,5 +49,17 @@ class ReviewService(IReviewService):
     def get_reviews_by_media(self, media_id: int, current_user_id: str) -> List[Review]:
         return self.repository.get_reviews_by_media(media_id, current_user_id)
 
+    def get_user_rating(self, media_id: int, user_id: str) -> int | None:
+        return self.repository.get_user_rating(media_id, user_id)
+
     def toggle_like(self, review_id: int, user_id: str) -> dict:
         return self.repository.toggle_like(review_id, user_id)
+
+    def delete_review(self, review_id: int, user_id: str) -> None:
+        self.repository.delete_review(review_id, user_id)
+
+    def update_review(self, review_id: int, user_id: str, comment: str, is_spoiler: bool) -> None:
+        self.repository.update_review(review_id, user_id, comment, is_spoiler)
+
+    def report_review(self, review_id: int, user_id: str, reason: str) -> None:
+        self.repository.report_review(review_id, user_id, reason)

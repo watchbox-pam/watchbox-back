@@ -544,6 +544,8 @@ class Review(Base):
     tv_episode_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     # Commentaire auquel celui-ci répond (None = commentaire principal)
     parent_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+    # Dernière modification du texte (None = jamais modifié)
+    edited_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True, default=None)
     created_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, server_default=text('now()'), init=False)
 
 
@@ -557,6 +559,21 @@ class ReviewLike(Base):
 
     review_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=text('now()'), init=False)
+
+
+class ReviewReport(Base):
+    """Signalement d'un commentaire par un utilisateur (un seul par commentaire)."""
+    __tablename__ = 'review_report'
+    __table_args__ = (
+        ForeignKeyConstraint(['review_id'], ['review.id'], name='review_report_review_id_fkey', ondelete='CASCADE'),
+        ForeignKeyConstraint(['user_id'], ['user.id'], name='review_report_user_id_fkey', ondelete='CASCADE'),
+        PrimaryKeyConstraint('review_id', 'user_id', name='review_report_pkey')
+    )
+
+    review_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    reason: Mapped[str] = mapped_column(String(30), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=text('now()'), init=False)
 
 

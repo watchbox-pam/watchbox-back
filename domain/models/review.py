@@ -25,3 +25,5 @@ class Review:
     likedByMe: bool = False
     # Id du commentaire auquel on répond (None = commentaire principal)
     parentId: int | None = None
+    # Date de la dernière modification du texte (None = jamais modifié)
+    editedAt: datetime | None = None

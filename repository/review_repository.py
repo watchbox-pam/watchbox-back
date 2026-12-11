@@ -11,8 +11,12 @@ from database.models import (
     MlTrainingCounter as DBMlTrainingCounter,
     Review as DBReview,
     ReviewLike as DBReviewLike,
+    ReviewReport as DBReviewReport,
     User as DBUser,
 )
+
+# Motifs de signalement acceptés (repris côté app)
+REPORT_REASONS = ("spam", "harassment", "hate", "spoiler", "inappropriate", "other")
 
 
 class ReviewRepository(IReviewRepository):
@@ -105,6 +109,7 @@ class ReviewRepository(IReviewRepository):
                         DBReview.has_spoiler_warning,
                         DBReview.created_at,
                         DBReview.parent_id,
+                        DBReview.edited_at,
                         DBReview.user_id,
                         DBUser.username,
                         DBUser.profile_picture_path,
@@ -114,7 +119,12 @@ class ReviewRepository(IReviewRepository):
                     .join(DBUser, DBUser.id == DBReview.user_id)
                     .where(
                         DBReview.movie_id == media_id,
-                        DBReview.comment != None  # noqa: E711
+                        DBReview.comment != None,  # noqa: E711
+                        # Masque à l'utilisateur ce qu'il a signalé (et les réponses à ces commentaires)
+                        ~exists().where(
+                            DBReviewReport.user_id == current_user_id,
+                            DBReviewReport.review_id.in_([DBReview.id, DBReview.parent_id])
+                        )
                     )
                     .order_by(DBReview.created_at.desc().nulls_last(), DBReview.id.desc())
                 ).all()
@@ -132,13 +142,25 @@ class ReviewRepository(IReviewRepository):
                         createdAt=result.created_at,
                         likes=result.likes,
                         likedByMe=result.liked_by_me,
-                        parentId=result.parent_id
+                        parentId=result.parent_id,
+                        editedAt=result.edited_at
                     ))
 
         except Exception as e:
             print(e)
 
         return reviews
+
+    def get_user_rating(self, media_id: int, user_id: str) -> int | None:
+        """Note (sur 10) donnée par l'utilisateur à ce film, ou None."""
+        with SessionLocal() as session:
+            return session.execute(
+                select(DBReview.rating).where(
+                    DBReview.movie_id == media_id,
+                    DBReview.user_id == user_id,
+                    DBReview.rating != None  # noqa: E711
+                ).limit(1)
+            ).scalar_one_or_none()
 
     def toggle_like(self, review_id: int, user_id: str) -> dict:
         """Ajoute le like s'il n'existe pas, le retire sinon. Renvoie l'état et le total."""
@@ -164,6 +186,51 @@ class ReviewRepository(IReviewRepository):
                 select(func.count()).where(DBReviewLike.review_id == review_id)
             ).scalar_one()
         return {"liked": not removed, "likes": likes}
+
+    def delete_review(self, review_id: int, user_id: str) -> None:
+        """Supprime un commentaire de son auteur. Ses réponses, likes et signalements
+        partent avec lui (ON DELETE CASCADE). La note du film n'est pas concernée."""
+        with SessionLocal() as session:
+            review = session.get(DBReview, review_id)
+            if review is None or review.comment is None:
+                raise LookupError("Commentaire introuvable")
+            if str(review.user_id) != str(user_id):
+                raise PermissionError("Tu ne peux supprimer que tes propres commentaires")
+            session.execute(delete(DBReview).where(DBReview.id == review_id))
+            session.commit()
+
+    def update_review(self, review_id: int, user_id: str, comment: str, is_spoiler: bool) -> None:
+        """Modifie le texte (et l'avertissement spoiler) d'un commentaire de son auteur."""
+        comment = comment.strip()
+        if not comment:
+            raise ValueError("Le commentaire ne peut pas être vide")
+        with SessionLocal() as session:
+            review = session.get(DBReview, review_id)
+            if review is None or review.comment is None:
+                raise LookupError("Commentaire introuvable")
+            if str(review.user_id) != str(user_id):
+                raise PermissionError("Tu ne peux modifier que tes propres commentaires")
+            review.comment = comment
+            review.has_spoiler_warning = is_spoiler
+            review.edited_at = datetime.now()
+            session.commit()
+
+    def report_review(self, review_id: int, user_id: str, reason: str) -> None:
+        """Enregistre un signalement (un seul par utilisateur : les suivants sont ignorés)."""
+        if reason not in REPORT_REASONS:
+            raise ValueError("Motif de signalement invalide")
+        with SessionLocal() as session:
+            review = session.get(DBReview, review_id)
+            if review is None or review.comment is None:
+                raise LookupError("Commentaire introuvable")
+            if str(review.user_id) == str(user_id):
+                raise ValueError("Tu ne peux pas signaler ton propre commentaire")
+            session.execute(
+                pg_insert(DBReviewReport)
+                .values(review_id=review_id, user_id=user_id, reason=reason)
+                .on_conflict_do_nothing()
+            )
+            session.commit()
 
     def increment_counter(self) -> int:
         try:
