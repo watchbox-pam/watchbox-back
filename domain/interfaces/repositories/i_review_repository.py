@@ -7,5 +7,8 @@ class IReviewRepository(Protocol):
     def create_review(self, review: Review) -> bool:
         ...
 
-    def get_reviews_by_media(self, media_id: int) -> List[Review]:
+    def get_reviews_by_media(self, media_id: int, current_user_id: str) -> List[Review]:
+        ...
+
+    def toggle_like(self, review_id: int, user_id: str) -> dict:
         ...

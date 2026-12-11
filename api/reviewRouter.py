@@ -51,9 +51,27 @@ async def create_review(
         raise HTTPException(status_code=400, detail=str(error))
 
 @review_router.get("/movie/{movie_id}")
-async def get_reviews(movie_id: int, service: IReviewService = Depends(get_review_service)):
+async def get_reviews(
+    movie_id: int,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
     try:
-        reviews = service.get_reviews_by_media(movie_id)
+        reviews = service.get_reviews_by_media(movie_id, user_id)
         return reviews
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@review_router.post("/{review_id}/like")
+async def toggle_like(
+    review_id: int,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    """Like / unlike un commentaire. Renvoie {"liked": bool, "likes": int}."""
+    try:
+        return service.toggle_like(review_id, user_id)
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
