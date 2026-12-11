@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter
 from fastapi.params import Depends
 from starlette.exceptions import HTTPException
@@ -92,26 +94,58 @@ def register_with_google(registration: GoogleRegistration, service: IUserService
         raise HTTPException(status_code=400, detail=str(error))
 
 
+class AppleLoginRequest(BaseModel):
+    identity_token: str
+    # Nonce brut généré par l'app (Apple a reçu son SHA-256)
+    nonce: str
+    # Prénom fourni par Apple à l'app, uniquement à la première connexion
+    given_name: Optional[str] = None
+    # Code à usage unique (5 min), échangé contre un refresh token pour révoquer le lien à la suppression du compte
+    authorization_code: Optional[str] = None
+
+
+@user_router.post("/auth/apple")
+def login_with_apple(request: AppleLoginRequest, service: IUserService = Depends(get_user_service)):
+    """
+    Connexion avec Apple (iOS). Mêmes réponses que /users/auth/google :
+    - {"status": "logged_in", ...} ou {"status": "registration_required", ...}
+      puis l'app appelle /users/auth/apple/register
+    """
+    try:
+        return service.login_with_apple(request.identity_token, request.nonce, request.given_name,
+                                        request.authorization_code)
+    except InvalidExternalTokenError as error:
+        print(f"[APPLE AUTH] {error}")
+        raise HTTPException(status_code=401, detail="Connexion Apple invalide, veuillez réessayer")
+    except ExternalAuthUnavailableError as error:
+        print(f"[APPLE AUTH] {error}")
+        raise HTTPException(status_code=503, detail="La connexion avec Apple est momentanément indisponible, réessayez dans quelques instants")
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@user_router.post("/auth/apple/register")
+def register_with_apple(registration: GoogleRegistration, service: IUserService = Depends(get_user_service)):
+    """Fin de l'inscription avec Apple : mêmes données et réponses que /users/auth/google/register."""
+    try:
+        return service.register_with_apple(registration)
+    except InvalidRegistrationTokenError as error:
+        raise HTTPException(status_code=401, detail=str(error))
+    except AccountConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
 @user_router.get("/profile/{user_id}")
-async def get_user_by_id(user_id: str, service: IUserService = Depends(get_user_service)):
+async def get_user_profile(user_id: str,
+                            current_user_id: str = Depends(check_jwt_token),
+                           service: IUserService = Depends(get_user_service)):
     try:
         id_str: str = str(user_id)
-        user = service.get_user_by_id(id_str)
-        if user:
-            return {
-                "id": user.id,
-                "username": user.username,
-                "email": user.email,
-                "country": user.country,
-                "profile_picture_path": user.profile_picture_path,
-                "banner_path": user.banner_path,
-                "is_private": user.is_private,
-                "history_private": user.history_private,
-                "adult_content": user.adult_content,
-                "birthdate": user.birthdate,
-                "last_connection": user.last_connection,
-                "created_at": user.created_at
-            }
+        user_profile = service.get_user_profile(id_str, current_user_id)
+        if user_profile:
+            return user_profile
         else:
             raise HTTPException(status_code=404, detail="Utilisateur non trouvé")
     except HTTPException as error:
@@ -217,4 +251,38 @@ async def get_reset_password_token(user_id: str = Depends(check_jwt_token), serv
         result = service.get_password_reset_token(user_id)
         return result
     except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+class UserIdToFollow(BaseModel):
+    userId: str
+
+@user_router.post("/follow")
+async def follow_user(user_id_to_follow: UserIdToFollow,
+                      current_user_id: str = Depends(check_jwt_token),
+                      service: IUserService = Depends(get_user_service)):
+    try:
+        result = service.follow_user(current_user_id, user_id_to_follow.userId)
+        if not result:
+            raise Exception("An error occured while following the user")
+        return result
+    except HTTPException as error:
+        raise error
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@user_router.get("/{user_id}/relations")
+async def get_user_relations(
+        user_id: str,
+        current_user_id: str = Depends(check_jwt_token),
+        service: IUserService = Depends(get_user_service)
+):
+    try:
+        return service.get_user_relations(user_id, current_user_id)
+    except HTTPException as error:
+        print(error)
+        raise error
+    except Exception as error:
+        print(error)
         raise HTTPException(status_code=400, detail=str(error))

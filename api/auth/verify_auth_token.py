@@ -60,14 +60,14 @@ def get_user_by_id(id: str) -> Optional[User]:
                     last_connection=result.last_connection,
                     created_at=result.created_at,
                     salt=result.salt,
-                    country=result.country,
+                    country_iso=result.country_iso,
                     profile_picture_path=result.profile_picture_path,
                     banner_path=result.banner_path,
                     is_verified=result.is_verified,
                     password_reset_token=result.password_reset_token,
                     verification_code=result.verification_code,
                     verification_code_token=result.verification_code_token,
-                    country_=result.country_,
+                    country=result.country,
                     playlist=result.playlist,
                     onboarding_completed_at=result.onboarding_completed_at
                 )

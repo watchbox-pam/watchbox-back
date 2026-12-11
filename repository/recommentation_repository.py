@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Dict, List, Set
 
 from sqlalchemy import Float, Integer, and_, case, cast, distinct, extract, func, literal, or_, select, union_all
@@ -5,15 +6,15 @@ from sqlalchemy.dialects.postgresql import array
 
 from database.db import SessionLocal
 from database.models import (
+    Credit as DBCredit,
+    MediaKeyword as DBMediaKeyword,
     Movie as DBMovie,
     Playlist as DBPlaylist,
+    PlaylistMedia as DBPlaylistMedia,
+    Review as DBReview,
+    Swipe as DBSwipe,
     User as DBUser,
-    t_credit,
-    t_media_keyword,
     t_movie_movie_genre,
-    t_playlist_media,
-    t_review,
-    t_swipe,
 )
 from domain.interfaces.repositories.i_recommendation_repository import IRecommendationRepository
 from domain.models.movieRecommendation import MovieRecommendation
@@ -26,15 +27,15 @@ TOP_BILLED_ORDER = 10
 
 # Acteurs principaux (order < 10) + réalisateurs : les seuls crédits utilisés par le scoring.
 _SCORED_CREDITS = or_(
-    and_(t_credit.c.type == ACTOR_CREDIT_TYPE, t_credit.c.order < TOP_BILLED_ORDER),
-    and_(t_credit.c.type == CREW_CREDIT_TYPE, t_credit.c.job_id == DIRECTOR_JOB_ID),
+    and_(DBCredit.type == ACTOR_CREDIT_TYPE, DBCredit.order < TOP_BILLED_ORDER),
+    and_(DBCredit.type == CREW_CREDIT_TYPE, DBCredit.job_id == DIRECTOR_JOB_ID),
 )
 # Mots-clés et crédits sont en LEFT JOIN : un film sans mot-clé (ou sans crédit utilisable)
 # reste candidat et est noté sur ses autres signaux. Le FILTER écarte la ligne NULL du LEFT JOIN :
 # array_agg renvoie alors NULL, converti en liste vide côté Python.
-_KEYWORD_IDS = func.array_agg(distinct(t_media_keyword.c.keyword_id)).filter(t_media_keyword.c.keyword_id != None)  # noqa: E711
+_KEYWORD_IDS = func.array_agg(distinct(DBMediaKeyword.keyword_id)).filter(DBMediaKeyword.keyword_id != None)  # noqa: E711
 # array_agg de paires [person_id, job_id] dédoublonnées → tableau 2D d'entiers
-_CREDIT_PAIRS = func.array_agg(distinct(array([t_credit.c.person_id, t_credit.c.job_id]))).filter(t_credit.c.person_id != None)  # noqa: E711
+_CREDIT_PAIRS = func.array_agg(distinct(array([DBCredit.person_id, DBCredit.job_id]))).filter(DBCredit.person_id != None)  # noqa: E711
 
 
 def _with_scoring_data(query):
@@ -43,8 +44,8 @@ def _with_scoring_data(query):
     return (
         query
         .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == DBMovie.id)
-        .outerjoin(t_media_keyword, t_media_keyword.c.movie_id == DBMovie.id)
-        .outerjoin(t_credit, and_(t_credit.c.movie_id == DBMovie.id, _SCORED_CREDITS))
+        .outerjoin(DBMediaKeyword, DBMediaKeyword.movie_id == DBMovie.id)
+        .outerjoin(DBCredit, and_(DBCredit.movie_id == DBMovie.id, _SCORED_CREDITS))
     )
 
 
@@ -125,8 +126,8 @@ class RecommendationRepository(IRecommendationRepository):
         medias: List[MovieReview] = []
         with SessionLocal() as session:
             results = session.execute(
-                select(t_review.c.movie_id, t_review.c.rating)
-                .where(t_review.c.user_id == user_id, t_review.c.movie_id.in_(movie_ids))
+                select(DBReview.movie_id, DBReview.rating)
+                .where(DBReview.user_id == user_id, DBReview.movie_id.in_(movie_ids))
             ).all()
             for movie_id, rating in results:
                 medias.append(MovieReview(
@@ -139,18 +140,18 @@ class RecommendationRepository(IRecommendationRepository):
     def get_all_reviews(self) -> List[dict]:
         with SessionLocal() as session:
             results = session.execute(
-                select(t_review.c.user_id, t_review.c.movie_id, t_review.c.rating)
-                .where(t_review.c.rating != None)  # noqa: E711
+                select(DBReview.user_id, DBReview.movie_id, DBReview.rating)
+                .where(DBReview.rating != None)  # noqa: E711
             ).all()
             return [{"user_id": user_id, "movie_id": movie_id, "rating": rating} for user_id, movie_id, rating in results]
 
     def get_swipe_movie_ids(self, user_id: str) -> List[int]:
         with SessionLocal() as session:
             return list(session.execute(
-                select(t_swipe.c.movie_id).where(
-                    t_swipe.c.user_id == user_id,
-                    t_swipe.c.direction.in_(["like", "dislike"]),
-                    t_swipe.c.movie_id != None,  # noqa: E711
+                select(DBSwipe.movie_id).where(
+                    DBSwipe.user_id == user_id,
+                    DBSwipe.direction.in_(["like", "dislike"]),
+                    DBSwipe.movie_id != None,  # noqa: E711
                 )
             ).scalars())
 
@@ -162,9 +163,12 @@ class RecommendationRepository(IRecommendationRepository):
             playlist_feedback = (
                 select(
                     DBPlaylist.user_id,
-                    t_playlist_media.c.movie_id,
+                    DBPlaylistMedia.movie_id,
                     cast(case((DBPlaylist.title == "Favoris", literal(2.0)), else_=literal(1.0)), Float).label("weight"),
                 )
+                .select_from(DBPlaylistMedia)
+                .join(DBPlaylist, DBPlaylist.id == DBPlaylistMedia.playlist_id)
+                .where(DBPlaylist.title.in_(["Watchlist", "Favoris"]))
                 .join(DBPlaylist, DBPlaylist.id == t_playlist_media.c.playlist_id)
                 .where(
                     DBPlaylist.title.in_(["Watchlist", "Favoris"]),
@@ -174,11 +178,11 @@ class RecommendationRepository(IRecommendationRepository):
             )
             swipe_feedback = (
                 select(
-                    t_swipe.c.user_id,
-                    t_swipe.c.movie_id,
-                    cast(case((t_swipe.c.direction == "like", literal(1.5)), else_=literal(-0.5)), Float).label("weight"),
+                    DBSwipe.user_id,
+                    DBSwipe.movie_id,
+                    cast(case((DBSwipe.direction == "like", literal(1.5)), else_=literal(-0.5)), Float).label("weight"),
                 )
-                .where(t_swipe.c.direction.in_(["like", "dislike"]), t_swipe.c.movie_id != None)  # noqa: E711
+                .where(DBSwipe.direction.in_(["like", "dislike"]), DBSwipe.movie_id != None)  # noqa: E711
             )
             results = session.execute(union_all(playlist_feedback, swipe_feedback)).all()
             return [{"user_id": user_id, "movie_id": movie_id, "weight": weight} for user_id, movie_id, weight in results]
@@ -186,11 +190,25 @@ class RecommendationRepository(IRecommendationRepository):
     def get_skip_movie_ids(self, user_id: str) -> List[int]:
         with SessionLocal() as session:
             return list(session.execute(
-                select(t_swipe.c.movie_id).where(
-                    t_swipe.c.user_id == user_id,
-                    t_swipe.c.direction == "skip",
-                    t_swipe.c.movie_id != None,  # noqa: E711
+                select(DBSwipe.movie_id).where(
+                    DBSwipe.user_id == user_id,
+                    DBSwipe.direction == "skip",
+                    DBSwipe.movie_id != None,  # noqa: E711
                 )
+            ).scalars())
+
+    def get_liked_movie_ids(self, user_id: str, min_rating: int, limit: int, before: date) -> List[int]:
+        with SessionLocal() as session:
+            return list(session.execute(
+                select(DBReview.movie_id)
+                .where(
+                    DBReview.user_id == user_id,
+                    DBReview.movie_id.is_not(None),
+                    DBReview.rating >= min_rating,
+                    or_(DBReview.created_at.is_(None), DBReview.created_at < before),
+                )
+                .order_by(DBReview.created_at.desc().nulls_last(), DBReview.id.desc())
+                .limit(limit)
             ).scalars())
 
     def get_user_birth_year(self, user_id: str) -> int | None:

@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Dict, Protocol, List, Set
 
 from domain.models.movieRecommendation import MovieRecommendation
@@ -30,4 +31,7 @@ class IRecommendationRepository(Protocol):
         ...
 
     def get_user_birth_year(self, user_id: str) -> int | None:
+        ...
+
+    def get_liked_movie_ids(self, user_id: str, min_rating: int, limit: int, before: date) -> List[int]:
         ...

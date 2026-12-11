@@ -7,7 +7,7 @@ from utils.tmdb_service import call_tmdb_api
 from database.db import SessionLocal
 from database.models import (
     Movie as DBMovie, MovieGenre, t_movie_movie_genre,
-    Playlist as DBPlaylist, t_swipe, t_review, t_playlist_media,
+    Playlist as DBPlaylist, Swipe as DBSwipe, Review as DBReview, PlaylistMedia as DBPlaylistMedia,
 )
 from datetime import date
 from sqlalchemy import case, delete, exists, func, select
@@ -225,12 +225,12 @@ class MovieRepository(IMovieRepository):
                     # Exclut les films déjà jugés : swipés (like/dislike/skip — la contrainte
                     # uq_swipe_user_movie empêcherait de les re-swiper), notés, ou dans une playlist.
                     query = query.filter(
-                        ~exists().where(t_swipe.c.user_id == user_id, t_swipe.c.movie_id == DBMovie.id),
-                        ~exists().where(t_review.c.user_id == user_id, t_review.c.movie_id == DBMovie.id),
+                        ~exists().where(DBSwipe.user_id == user_id, DBSwipe.movie_id == DBMovie.id),
+                        ~exists().where(DBReview.user_id == user_id, DBReview.movie_id == DBMovie.id),
                         ~exists().where(
-                            t_playlist_media.c.playlist_id == DBPlaylist.id,
+                            DBPlaylistMedia.playlist_id == DBPlaylist.id,
                             DBPlaylist.user_id == user_id,
-                            t_playlist_media.c.movie_id == DBMovie.id,
+                            DBPlaylistMedia.movie_id == DBMovie.id,
                         ),
                     )
                 popularity_tier = case(

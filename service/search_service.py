@@ -21,7 +21,7 @@ class SearchService(ISearchService):
     def search_actors(self, search_term: str, include_adult: bool = False) -> List[Dict[str, Any]]:
         return self.repository.search_actors(search_term, include_adult)
 
-    def search_users(self, search_term: str, include_adult: bool = False) -> List[UserSearchResult]:
+    def search_users(self, search_term: str) -> List[UserSearchResult]:
         return self.repository.search_users(search_term)
 
     def get_suggestions(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False):

@@ -23,7 +23,7 @@ def _user_to_dict(user: DBUser, include_banner: bool = True) -> dict:
         "id": str(user.id),
         "username": user.username,
         "email": user.email,
-        "country": user.country,
+        "country": user.country_iso,
         "birthdate": _isoformat_or_none(user.birthdate),
         "profile_picture_path": user.profile_picture_path,
         "banner_path": user.banner_path,
