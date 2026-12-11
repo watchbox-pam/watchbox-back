@@ -279,13 +279,7 @@ async def get_user_relations(
         service: IUserService = Depends(get_user_service)
 ):
     try:
-        user_relations = service.get_user_relations(user_id)
-
-        if not user_relations:
-            raise Exception("Une erreur est survenue durant la récupération des relations")
-
-        return user_relations
-
+        return service.get_user_relations(user_id)
     except HTTPException as error:
         print(error)
         raise error

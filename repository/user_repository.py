@@ -201,7 +201,7 @@ class UserRepository(IUserRepository):
             if row is None:
                 return None
 
-            return to_profile(row)
+            return to_profile(current_user_id, row)
 
 
     def verify_user_by_code(self, user_verification: UserVerification) -> str:

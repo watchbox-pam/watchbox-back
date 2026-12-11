@@ -10,7 +10,6 @@ from hashlib import sha256
 from typing import Callable, Optional
 
 from api.auth.verify_auth_token import create_jwt_token
-from database.models import Follower
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.interfaces.repositories.i_user_repository import IUserRepository
 from domain.interfaces.services.i_user_service import IUserService
@@ -107,6 +106,10 @@ class UserService(IUserService):
 
 
     def get_user_profile(self, id: str, current_user_id: str) -> Optional[UserProfile]:
+
+        if not is_valid_uuid(id):
+            raise HTTPException(status_code=400, detail="Cet id n'est pas un uuid valide")
+
         user = self.repository.get_user_profile(id, current_user_id)
         return user
 
@@ -282,7 +285,6 @@ class UserService(IUserService):
             raise error
 
 
-    # ---------- Connexion / inscription avec Google ----------
     # ---------- Connexion / inscription avec Google ou Apple ----------
 
     GOOGLE_PROVIDER = "google"

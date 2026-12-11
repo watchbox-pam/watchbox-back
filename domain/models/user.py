@@ -50,14 +50,14 @@ class UserRelationSummary:
 class UserProfile:
     id: uuid.UUID
     username: str
-    email: str
+    email: str | None
     country: str
     profile_picture_path: str
     banner_path: str
     is_private: bool
     history_private: bool
     adult_content: bool
-    birthdate: date
+    birthdate: date | None
     last_connection: datetime
     created_at: datetime
     is_followed: bool = False
