@@ -1,4 +1,5 @@
-from typing import List, Dict, Any, Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import List, Dict, Any, Optional, Set, Tuple
 
 from database.db import SessionLocal
 from domain.interfaces.repositories.i_search_repository import ISearchRepository
@@ -10,15 +11,18 @@ from database.models import User as DBUser
 class SearchRepository(ISearchRepository):
 
     def search_all(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> Dict[str, List[Dict[str, Any]]]:
-        movies = self.search_movies(search_term, providers, include_adult)
-        people = self.search_actors(search_term, include_adult)
-        users = self.search_users(search_term)
+        # The 4 searches are independent: they run in parallel instead of one after the other
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            movies = executor.submit(self.search_movies, search_term, providers, include_adult)
+            tv = executor.submit(self.search_tv, search_term, providers, include_adult)
+            people = executor.submit(self.search_actors, search_term, include_adult)
+            users = executor.submit(self.search_users, search_term)
 
         return {
-            "movies": movies,
-            "people": people,
-            "tv": [],
-            "users": users,
+            "movies": movies.result(),
+            "people": people.result(),
+            "tv": tv.result(),
+            "users": users.result(),
         }
 
     def search_movies(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> List[Dict[str, Any]]:
@@ -28,22 +32,15 @@ class SearchRepository(ISearchRepository):
 
         movies = []
         if "results" in result:
-            for item in result["results"]:
+            candidates = [item for item in result["results"]
+                          if item.get("poster_path") and item.get("overview", "").strip()]
 
-                if not item.get("poster_path"):
-                    continue
-                if not item.get("overview", "").strip():
-                    continue
+            # If providers filter is active, keep only the movies available on one of the selected providers
+            if providers:
+                available = self._available_on_providers([("movie", item.get("id")) for item in candidates], providers)
+                candidates = [item for item in candidates if ("movie", item.get("id")) in available]
 
-                # If providers filter is active, check if the movie is available on selected providers
-                if providers:
-                    movie_providers = self._get_movie_providers(item.get("id"))
-                    provider_ids = [p.get("id") for p in movie_providers]
-
-                    # If there's no intersection between requested providers and movie providers, skip this movie
-                    if not set(providers).intersection(set(provider_ids)):
-                        continue
-
+            for item in candidates:
                 movies.append({
                     "id": item.get("id"),
                     "title": item.get("title", ""),
@@ -59,6 +56,38 @@ class SearchRepository(ISearchRepository):
         movies.sort(key=lambda x: x['popularity'], reverse=True)
 
         return movies
+
+    def search_tv(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> List[Dict[str, Any]]:
+        adult_str = "true" if include_adult else "false"
+        endpoint = f"/search/tv?query={search_term}&language=fr-FR&page=1&include_adult={adult_str}"
+        result = call_tmdb_api(endpoint)
+
+        series = []
+        if "results" in result:
+            candidates = [item for item in result["results"]
+                          if item.get("poster_path") and item.get("overview", "").strip()]
+
+            # If providers filter is active, keep only the series available on one of the selected providers
+            if providers:
+                available = self._available_on_providers([("tv", item.get("id")) for item in candidates], providers)
+                candidates = [item for item in candidates if ("tv", item.get("id")) in available]
+
+            for item in candidates:
+                series.append({
+                    "id": item.get("id"),
+                    "name": item.get("name", ""),
+                    "original_name": item.get("original_name", ""),
+                    "poster_path": item.get("poster_path"),
+                    "first_air_date": item.get("first_air_date", ""),
+                    "overview": item.get("overview", ""),
+                    "vote_average": item.get("vote_average", 0),
+                    "media_type": "tv",
+                    "popularity": item.get("popularity", 0),
+                })
+
+        series.sort(key=lambda x: x['popularity'], reverse=True)
+
+        return series
 
     def search_actors(self, search_term: str, include_adult: bool = False) -> List[Dict[str, Any]]:
         people = []
@@ -146,9 +175,16 @@ class SearchRepository(ISearchRepository):
         suggestions = []
 
         if "results" in results:
+            # If providers filter is active, check in parallel which movies and series are available
+            available = set()
+            if providers:
+                to_check = [(item.get("media_type"), item.get("id")) for item in results["results"]
+                            if item.get("media_type") in ["movie", "tv"] and item.get("poster_path")]
+                available = self._available_on_providers(to_check, providers)
+
             for item in results["results"]:
                 media_type = item.get("media_type")
-                if media_type not in ["movie", "person"]:
+                if media_type not in ["movie", "tv", "person"]:
                     continue
 
                 if media_type == "movie":
@@ -156,11 +192,8 @@ class SearchRepository(ISearchRepository):
                     if not item.get("poster_path"):
                         continue
 
-                    if providers:
-                        movie_providers = self._get_movie_providers(item.get("id"))
-                        provider_ids = [p.get("id") for p in movie_providers]
-                        if not set(providers).intersection(set(provider_ids)):
-                            continue
+                    if providers and ("movie", item.get("id")) not in available:
+                        continue
 
                     suggestions.append({
                         "id": item.get("id"),
@@ -170,6 +203,23 @@ class SearchRepository(ISearchRepository):
                         "media_type": "movie",
                         "popularity": item.get("popularity", 0),
                         "release_date": item.get("release_date", "")
+                    })
+                elif media_type == "tv":
+
+                    if not item.get("poster_path"):
+                        continue
+
+                    if providers and ("tv", item.get("id")) not in available:
+                        continue
+
+                    suggestions.append({
+                        "id": item.get("id"),
+                        "name": item.get("name", ""),
+                        "original_name": item.get("original_name", ""),
+                        "poster_path": item.get("poster_path"),
+                        "media_type": "tv",
+                        "popularity": item.get("popularity", 0),
+                        "first_air_date": item.get("first_air_date", "")
                     })
                 elif media_type == "person":
 
@@ -202,11 +252,31 @@ class SearchRepository(ISearchRepository):
 
         return unique_suggestions
 
-    def _get_movie_providers(self, movie_id: int) -> List[Dict[str, Any]]:
+    def _available_on_providers(self, candidates: List[Tuple[str, int]], providers: List[int]) -> Set[Tuple[str, int]]:
         """
-        Helper method to get providers for a specific movie
+        Checks in parallel which medias are available on at least one of the requested providers
+        (one TMDB call per media, so they are not made one after the other)
+        :param candidates: list of (media_type, media_id), media_type being "movie" or "tv"
+        :param providers: the ids of the requested providers
+        :return: the set of the (media_type, media_id) available on one of the providers
         """
-        endpoint = f"/movie/{movie_id}/watch/providers"
+        wanted = set(providers)
+
+        def is_available(candidate: Tuple[str, int]) -> bool:
+            media_type, media_id = candidate
+            return bool(wanted & {p.get("id") for p in self._get_providers(media_type, media_id)})
+
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            flags = list(executor.map(is_available, candidates))
+
+        return {candidate for candidate, available in zip(candidates, flags) if available}
+
+    def _get_providers(self, media_type: str, media_id: int) -> List[Dict[str, Any]]:
+        """
+        Helper method to get the French providers of a movie or a series
+        :param media_type: "movie" or "tv"
+        """
+        endpoint = f"/{media_type}/{media_id}/watch/providers"
         result = call_tmdb_api(endpoint)
 
         providers = []

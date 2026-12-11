@@ -39,13 +39,14 @@ class PlaylistService(IPlaylistService):
         )
         return self.repository.create_playlist(new_playlist)
 
-    def add_media_to_playlist(self, playlist_id: str, media_id: int) -> bool:
+    def add_media_to_playlist(self, playlist_id: str, media_id: int, media_type: str = "movie") -> bool:
         try:
 
-            if self.repository.media_exists_in_playlist(playlist_id, media_id):
-                raise HTTPException(status_code=409, detail="Ce film est déjà dans cette playlist.")
+            if self.repository.media_exists_in_playlist(playlist_id, media_id, media_type):
+                media_label = "Cette série" if media_type == "tv" else "Ce film"
+                raise HTTPException(status_code=409, detail=f"{media_label} est déjà dans cette playlist.")
 
-            success = self.repository.add_media_to_playlist(playlist_id, media_id)
+            success = self.repository.add_media_to_playlist(playlist_id, media_id, media_type)
             if not success:
                 raise HTTPException(status_code=400, detail="Impossible d'ajouter le média à la playlist.")
             return success
@@ -99,9 +100,9 @@ class PlaylistService(IPlaylistService):
     def get_playlists_by_user_id(self, user_id: str) -> List[Playlist]:
         return self.repository.get_playlists_by_user_id(user_id)
 
-    def remove_media_from_playlist(self, playlist_id: str, media_id: int) -> bool:
+    def remove_media_from_playlist(self, playlist_id: str, media_id: int, media_type: str = "movie") -> bool:
         try:
-            success = self.repository.remove_media_from_playlist(playlist_id, media_id)
+            success = self.repository.remove_media_from_playlist(playlist_id, media_id, media_type)
             if not success:
                 raise HTTPException(status_code=400, detail="Impossible de retirer le média de la playlist.")
             return success
@@ -118,8 +119,10 @@ class PlaylistService(IPlaylistService):
                 logger.error("Aucun film trouvé dans la playlist.")
                 raise HTTPException(status_code=404, detail="Aucun média trouvé dans cette playlist.")
 
-            movie_ids = [movie.movie_id for movie in movies]
+            # The history also holds series (tv_id): the runtime only counts movies
+            movie_ids = [movie.movie_id for movie in movies if movie.movie_id is not None]
             movie_count = len(movie_ids)
+            show_count = sum(1 for media in movies if media.tv_id is not None)
             logger.info(f"IDs des films récupérés : {movie_ids}")
 
             total_runtime = self.movie_repository.movie_runtime(movie_ids)
@@ -127,7 +130,14 @@ class PlaylistService(IPlaylistService):
                 logger.error("Durée totale des films introuvable.")
                 raise HTTPException(status_code=500, detail="Erreur lors du calcul de la durée totale des films.")
 
-            return {"total_runtime": total_runtime, "movie_count": movie_count}
+            show_runtime = self.repository.get_watched_tv_runtime(playlist_id) if show_count else 0
+
+            return {
+                "total_runtime": total_runtime,
+                "movie_count": movie_count,
+                "show_count": show_count,
+                "show_runtime": show_runtime,
+            }
         except Exception as e:
             logger.error(f"Erreur interne : {e}")
             raise HTTPException(status_code=500, detail=f"Erreur interne : {str(e)}")

@@ -24,7 +24,7 @@ def get_suggestions(
     return results
 
 @search_router.get("/movie/{search_term}")
-async def search_movies(
+def search_movies(
     search_term: str,
     providers: Optional[List[int]] = Query(None),
     include_adult: bool = Depends(get_adult_content),
@@ -36,8 +36,21 @@ async def search_movies(
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+@search_router.get("/tv/{search_term}")
+def search_tv(
+    search_term: str,
+    providers: Optional[List[int]] = Query(None),
+    include_adult: bool = Depends(get_adult_content),
+    service: ISearchService = Depends(get_search_service)
+):
+    try:
+        results = service.search_tv(search_term, providers, include_adult)
+        return results
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
 @search_router.get("/person/{search_term}")
-async def search_actors(
+def search_actors(
     search_term: str,
     include_adult: bool = Depends(get_adult_content),
     service: ISearchService = Depends(get_search_service)
@@ -49,7 +62,7 @@ async def search_actors(
         raise HTTPException(status_code=400, detail=str(error))
 
 @search_router.get("/users/{search_term}")
-async def search_users(
+def search_users(
     search_term: str,
     service: ISearchService = Depends(get_search_service)
 ):
@@ -60,7 +73,7 @@ async def search_users(
         raise HTTPException(status_code=400, detail=str(error))
 
 @search_router.get("/{search_term}")
-async def search_all(
+def search_all(
     search_term: str,
     providers: Optional[List[int]] = Query(None),
     include_adult: bool = Depends(get_adult_content),

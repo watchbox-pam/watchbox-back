@@ -174,3 +174,7 @@ cython_debug/
 .pypirc
 
 .DS_Store
+# Node (pas utilisé dans le back)
+node_modules/
+package-lock.json
+yarn.lock

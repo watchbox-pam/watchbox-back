@@ -79,3 +79,5 @@ class MediaItem:
     image: str
     title: Optional[str] = None
     release_date: Optional[date] = None
+    # "movie" or "tv": tells the app which detail page to open
+    media_type: str = "movie"
