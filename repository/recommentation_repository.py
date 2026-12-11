@@ -127,7 +127,11 @@ class RecommendationRepository(IRecommendationRepository):
         with SessionLocal() as session:
             results = session.execute(
                 select(DBReview.movie_id, DBReview.rating)
-                .where(DBReview.user_id == user_id, DBReview.movie_id.in_(movie_ids))
+                .where(
+                    DBReview.user_id == user_id,
+                    DBReview.movie_id.in_(movie_ids),
+                    DBReview.rating != None,  # noqa: E711 — les commentaires n'ont pas de note
+                )
             ).all()
             for movie_id, rating in results:
                 medias.append(MovieReview(

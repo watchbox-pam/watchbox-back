@@ -1,7 +1,9 @@
 from dataclasses import replace
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, status
 from fastapi.params import Depends
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from api.auth.verify_auth_token import check_jwt_token
@@ -50,10 +52,101 @@ async def create_review(
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+# def (et non async def) : le repository est synchrone, FastAPI l'exécute dans son threadpool
 @review_router.get("/movie/{movie_id}")
-async def get_reviews(movie_id: int, service: IReviewService = Depends(get_review_service)):
+def get_reviews(
+    movie_id: int,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
     try:
-        reviews = service.get_reviews_by_media(movie_id)
+        reviews = service.get_reviews_by_media(movie_id, user_id)
         return reviews
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@review_router.get("/movie/{movie_id}/me")
+def get_my_rating(
+    movie_id: int,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    """Note (sur 10) de l'utilisateur connecté pour ce film : {"rating": int | None}."""
+    try:
+        return {"rating": service.get_user_rating(movie_id, user_id)}
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@review_router.post("/{review_id}/like")
+def toggle_like(
+    review_id: int,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    """Like / unlike un commentaire. Renvoie {"liked": bool, "likes": int}."""
+    try:
+        return service.toggle_like(review_id, user_id)
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@review_router.delete("/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_review(
+    review_id: int,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    """Supprime un commentaire de l'utilisateur connecté (et ses réponses)."""
+    try:
+        service.delete_review(review_id, user_id)
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+    except PermissionError as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+class UpdateRequest(BaseModel):
+    comment: str
+    isSpoiler: bool = False
+
+
+@review_router.patch("/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
+def update_review(
+    review_id: int,
+    body: UpdateRequest,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    """Modifie un commentaire de l'utilisateur connecté."""
+    try:
+        service.update_review(review_id, user_id, body.comment, body.isSpoiler)
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
+    except PermissionError as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error))
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+class ReportRequest(BaseModel):
+    reason: Literal["spam", "harassment", "hate", "spoiler", "inappropriate", "other"]
+
+
+@review_router.post("/{review_id}/report", status_code=status.HTTP_204_NO_CONTENT)
+def report_review(
+    review_id: int,
+    body: ReportRequest,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    """Signale le commentaire d'un autre utilisateur ; il ne lui est plus affiché."""
+    try:
+        service.report_review(review_id, user_id, body.reason)
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error))
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
