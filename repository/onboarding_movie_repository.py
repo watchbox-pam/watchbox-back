@@ -53,7 +53,9 @@ class OnboardingMovieRepository(IOnboardingMovieRepository):
                 DBMovie.title.is_not(None),
                 # Mêmes exclusions que /movies/random : déjà swipé, noté ou en playlist
                 ~exists().where(DBSwipe.user_id == user_id, DBSwipe.movie_id == DBMovie.id),
-                ~exists().where(DBReview.user_id == user_id, DBReview.movie_id == DBMovie.id),
+                # Seules les lignes avec note comptent : un simple commentaire n'exclut pas le film
+                ~exists().where(DBReview.user_id == user_id, DBReview.movie_id == DBMovie.id,
+                                DBReview.rating != None),  # noqa: E711
                 ~exists().where(
                     DBPlaylistMedia.playlist_id == DBPlaylist.id,
                     DBPlaylist.user_id == user_id,

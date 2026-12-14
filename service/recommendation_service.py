@@ -28,7 +28,9 @@ HOME_SEED_KEY = "home"
 BECAUSE_SEED_KEY = "because"
 LIKED_MIN_RATING = 7
 LIKED_ANCHOR_POOL = 5
-SIMILARITY_WEIGHTS = {"keyword": 1.0, "actor": 2.0, "director": 4.0, "genre": 0.5}
+CREDIT_ROLES = {96: "actor", 537: "director", 1: "composer"}
+CREDIT_WEIGHTS = {"actor": 1.0, "director": 2.0, "composer": 1.5}
+SIMILARITY_WEIGHTS = {"keyword": 1.0, "actor": 2.0, "director": 4.0, "composer": 3.0, "genre": 0.5}
 SIMILAR_POPULARITY_WEIGHT = 0.25
 NOSTALGIA_AGE_RANGE = (5, 15)
 NOSTALGIA_FADE_YEARS = 5
@@ -182,12 +184,36 @@ class RecommendationService(IRecommendationService):
     def _similarity(self, anchor: MovieRecommendation, media: MovieRecommendation) -> float:
         def people(m: MovieRecommendation, job_id: int) -> set:
             return {c["person_id"] for c in m.credits if c["job_id"] == job_id}
-        return (
+        score = (
             len(set(anchor.keywords) & set(media.keywords)) * SIMILARITY_WEIGHTS["keyword"]
-            + len(people(anchor, 96) & people(media, 96)) * SIMILARITY_WEIGHTS["actor"]
-            + len(people(anchor, 537) & people(media, 537)) * SIMILARITY_WEIGHTS["director"]
             + len(set(anchor.genres) & set(media.genres)) * SIMILARITY_WEIGHTS["genre"]
         )
+        for job_id, role in CREDIT_ROLES.items():
+            score += len(people(anchor, job_id) & people(media, job_id)) * SIMILARITY_WEIGHTS[role]
+        return score
+
+    def _content_scores(self, known: List[MovieRecommendation], preferences: dict,
+                        candidates: List[MovieRecommendation]) -> dict:
+        kw_weights: dict = defaultdict(float)
+        person_weights = {role: defaultdict(float) for role in CREDIT_WEIGHTS}
+        for media in known:
+            w = preferences.get(media.id, 0)
+            for kw in media.keywords:
+                kw_weights[kw] += w
+            for c in media.credits:
+                role = CREDIT_ROLES.get(c["job_id"])
+                if role:
+                    person_weights[role][c["person_id"]] += w
+
+        scores = {}
+        for media in candidates:
+            score = sum(kw_weights.get(kw, 0) for kw in media.keywords)
+            for c in media.credits:
+                role = CREDIT_ROLES.get(c["job_id"])
+                if role:
+                    score += person_weights[role].get(c["person_id"], 0) * CREDIT_WEIGHTS[role]
+            scores[media.id] = score
+        return scores
 
     def get_because_you_liked(self, user_id: str, limit: int = 20, include_adult: bool = False) -> dict:
         empty = {"anchor": None, "movies": []}
@@ -302,20 +328,6 @@ class RecommendationService(IRecommendationService):
         preferences.update({movie_id: (statistics.fmean(ratings) - 5) / 5 for movie_id, ratings in review_map.items()})
         preferences.update({movie_id: FAVORITE_PREFERENCE for movie_id in favorites_ids})
 
-        kw_weights: dict = defaultdict(float)
-        actor_weights: dict = defaultdict(float)
-        director_weights: dict = defaultdict(float)
-
-        for media in f_known.result():
-            w = preferences.get(media.id, 0)
-            for kw in media.keywords:
-                kw_weights[kw] += w
-            for c in media.credits:
-                if c["job_id"] == 96:
-                    actor_weights[c["person_id"]] += w
-                elif c["job_id"] == 537:
-                    director_weights[c["person_id"]] += w
-
         seen_set = set(history_ids) | set(favorites_ids) | set(watchlist_ids) | exclude_set
         if seen_set:
             genre_medias = [m for m in genre_medias if m.id not in seen_set]
@@ -325,15 +337,9 @@ class RecommendationService(IRecommendationService):
         if not genre_medias:
             return self._get_cold_start_recommendations(emotion, emotion_pool, user_id, limit=limit, seen_set=seen_set, birth_year=birth_year)
 
+        scores = self._content_scores(f_known.result(), preferences, genre_medias)
         for media in genre_medias:
-            media.weight = 0
-            for kw in media.keywords:
-                media.weight += kw_weights.get(kw, 0)
-            for c in media.credits:
-                if c["job_id"] == 96:
-                    media.weight += actor_weights.get(c["person_id"], 0)
-                elif c["job_id"] == 537:
-                    media.weight += director_weights.get(c["person_id"], 0) * 2
+            media.weight = scores[media.id]
 
         w_svd, w_als, w_content = self._get_adaptive_weights(user_id, rating_count)
 

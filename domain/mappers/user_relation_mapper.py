@@ -1,7 +1,7 @@
 from domain.models.user import UserRelationSummary
 
 
-def to_summary(row) -> UserRelationSummary:
+def to_relation_summary(row) -> UserRelationSummary:
     return UserRelationSummary(
         id=str(row.id),
         username=row.username,

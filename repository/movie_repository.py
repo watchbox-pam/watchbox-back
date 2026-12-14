@@ -226,7 +226,9 @@ class MovieRepository(IMovieRepository):
                     # uq_swipe_user_movie empêcherait de les re-swiper), notés, ou dans une playlist.
                     query = query.filter(
                         ~exists().where(DBSwipe.user_id == user_id, DBSwipe.movie_id == DBMovie.id),
-                        ~exists().where(DBReview.user_id == user_id, DBReview.movie_id == DBMovie.id),
+                        # Seules les lignes avec note comptent : un simple commentaire n'exclut pas le film
+                        ~exists().where(DBReview.user_id == user_id, DBReview.movie_id == DBMovie.id,
+                                        DBReview.rating != None),  # noqa: E711
                         ~exists().where(
                             DBPlaylistMedia.playlist_id == DBPlaylist.id,
                             DBPlaylist.user_id == user_id,
