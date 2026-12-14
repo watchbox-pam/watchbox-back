@@ -24,7 +24,7 @@ class IUserService(Protocol):
     def get_user_profile(self, id: str, current_user_id: str) -> Optional[UserProfile]:
         ...
 
-    def verify_user(self, user_verification: UserVerification) -> bool:
+    def verify_user(self, user_verification: UserVerification) -> dict:
         ...
 
     def delete_user(self, user_id: str) -> bool:

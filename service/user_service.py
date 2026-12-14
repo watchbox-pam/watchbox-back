@@ -163,7 +163,7 @@ class UserService(IUserService):
             raise Exception("Mot de passe incorrect")
 
 
-    def verify_user(self, user_verification: UserVerification):
+    def verify_user(self, user_verification: UserVerification) -> dict:
 
         try:
             user_verification_result: UserVerificationResult = self.repository.verify_user_by_code(user_verification)

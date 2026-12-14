@@ -232,6 +232,8 @@ class UserRepository(IUserRepository):
                 user = session.query(DBUser).filter(DBUser.id == id).first()
                 if user is not None:
                     user.is_verified = True
+                    user.verification_code = None
+                    user.verification_code_token = None
                     session.commit()
                     return True
                 else:
