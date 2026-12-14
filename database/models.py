@@ -531,7 +531,12 @@ class Review(Base):
         Index('ix_review_parent_id', 'parent_id'),
         # Une seule note par utilisateur et par film ; les commentaires (rating NULL) sont illimités
         Index('uq_review_user_movie_rating', 'user_id', 'movie_id', unique=True,
-              postgresql_where=text('movie_id IS NOT NULL AND rating IS NOT NULL'))
+              postgresql_where=text('movie_id IS NOT NULL AND rating IS NOT NULL')),
+        Index('ix_review_tv_id', 'tv_id'),
+        # Une seule note par utilisateur et par série / saison / épisode
+        Index('uq_review_user_tv_rating', 'user_id', 'tv_id',
+              text('COALESCE(season_number, -1)'), text('COALESCE(episode_number, -1)'), unique=True,
+              postgresql_where=text('tv_id IS NOT NULL AND rating IS NOT NULL'))
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True, init=False)
@@ -542,6 +547,9 @@ class Review(Base):
     movie_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     tv_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     tv_episode_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+    # Saison / épisode de la série tv_id (NULL = review de la série ou de la saison)
+    season_number: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+    episode_number: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     # Commentaire auquel celui-ci répond (None = commentaire principal)
     parent_id: Mapped[Optional[int]] = mapped_column(Integer, default=None)
     # Dernière modification du texte (None = jamais modifié)

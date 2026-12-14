@@ -40,7 +40,8 @@ async def create_review(
 ):
     try:
         is_new_rating = service.create_review(replace(review, userId=user_id))
-        if is_new_rating:
+        # Le modèle de recommandation n'apprend que des notes de films
+        if is_new_rating and review.movieId is not None:
             new_count = repo.increment_counter()
             if new_count >= TRAINING_THRESHOLD:
                 repo.reset_counter()
@@ -74,6 +75,38 @@ def get_my_rating(
     """Note (sur 10) de l'utilisateur connecté pour ce film : {"rating": int | None}."""
     try:
         return {"rating": service.get_user_rating(movie_id, user_id)}
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+# Série : /tv/{id} ; saison : ?season=N ; épisode : ?season=N&episode=M
+@review_router.get("/tv/{tv_id}")
+def get_tv_reviews(
+    tv_id: int,
+    season: int | None = None,
+    episode: int | None = None,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    if episode is not None and season is None:
+        raise HTTPException(status_code=400, detail="Épisode sans saison")
+    try:
+        return service.get_reviews_by_tv(tv_id, season, episode, user_id)
+    except Exception as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@review_router.get("/tv/{tv_id}/me")
+def get_my_tv_rating(
+    tv_id: int,
+    season: int | None = None,
+    episode: int | None = None,
+    user_id: str = Depends(check_jwt_token),
+    service: IReviewService = Depends(get_review_service)
+):
+    """Note (sur 10) de l'utilisateur connecté pour cette série / saison / épisode : {"rating": int | None}."""
+    if episode is not None and season is None:
+        raise HTTPException(status_code=400, detail="Épisode sans saison")
+    try:
+        return {"rating": service.get_user_tv_rating(tv_id, season, episode, user_id)}
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
 

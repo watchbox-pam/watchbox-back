@@ -154,7 +154,8 @@ class RecommendationRepository(IRecommendationRepository):
         with SessionLocal() as session:
             results = session.execute(
                 select(DBReview.user_id, DBReview.movie_id, DBReview.rating)
-                .where(DBReview.rating != None)  # noqa: E711
+                # Notes de films uniquement (les séries ont movie_id NULL)
+                .where(DBReview.rating != None, DBReview.movie_id != None)  # noqa: E711
             ).all()
             return [{"user_id": user_id, "movie_id": movie_id, "rating": rating} for user_id, movie_id, rating in results]
 

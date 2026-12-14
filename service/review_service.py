@@ -15,8 +15,9 @@ class ReviewService(IReviewService):
         self.playlist_repository = playlist_repository
 
     def create_review(self, review: Review) -> bool:
-        # Seule une note signifie que le film a été vu : un simple commentaire ne l'ajoute pas à l'Historique
-        if review.rating is not None:
+        # Seule une note signifie que le film a été vu : un simple commentaire ne l'ajoute pas à l'Historique.
+        # Les séries y entrent quand un épisode est marqué vu, pas par une note.
+        if review.rating is not None and review.movieId is not None:
             self._add_to_history(review)
 
         return self.repository.create_review(review)
@@ -55,6 +56,16 @@ class ReviewService(IReviewService):
 
     def get_user_rating(self, media_id: int, user_id: str) -> int | None:
         return self.repository.get_user_rating(media_id, user_id)
+
+    def get_reviews_by_tv(
+        self, tv_id: int, season_number: int | None, episode_number: int | None, current_user_id: str
+    ) -> List[Review]:
+        return self.repository.get_reviews_by_tv(tv_id, season_number, episode_number, current_user_id)
+
+    def get_user_tv_rating(
+        self, tv_id: int, season_number: int | None, episode_number: int | None, user_id: str
+    ) -> int | None:
+        return self.repository.get_user_tv_rating(tv_id, season_number, episode_number, user_id)
 
     def toggle_like(self, review_id: int, user_id: str) -> dict:
         return self.repository.toggle_like(review_id, user_id)
