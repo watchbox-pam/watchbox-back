@@ -31,6 +31,12 @@ class User:
 
 
 @dataclass(frozen=True)
+class UserVerificationResult:
+    id: uuid.UUID
+    username: str
+
+
+@dataclass(frozen=True)
 class UserSearchResult:
     id: uuid.UUID
     username: str

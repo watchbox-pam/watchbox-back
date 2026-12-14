@@ -15,7 +15,7 @@ from domain.interfaces.repositories.i_user_repository import IUserRepository
 from domain.interfaces.services.i_user_service import IUserService
 from domain.models.authErrors import AccountConflictError, InvalidRegistrationTokenError
 from domain.models.googleRegistration import GoogleRegistration
-from domain.models.user import User, UserProfile
+from domain.models.user import User, UserProfile, UserVerificationResult
 from domain.models.userLogin import UserLogin
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
@@ -163,15 +163,29 @@ class UserService(IUserService):
             raise Exception("Mot de passe incorrect")
 
 
-    def verify_user(self, user_verification: UserVerification) -> bool:
+    def verify_user(self, user_verification: UserVerification):
 
-        user_id: str = self.repository.verify_user_by_code(user_verification)
+        try:
+            user_verification_result: UserVerificationResult = self.repository.verify_user_by_code(user_verification)
 
-        if user_id != "" :
-            update_verification_status = self.repository.update_verification_status(user_id)
-            return update_verification_status
+            if user_verification_result is not None :
+                update_verification_status = self.repository.update_verification_status(str(user_verification_result.id))
 
-        return False
+                if update_verification_status:
+                    user_token = create_jwt_token({
+						"user_id": str(user_verification_result.id)
+					})
+
+                    return {
+						"user_id": str(user_verification_result.id),
+						"token": user_token,
+						"username": user_verification_result.username,
+						"onboarding_completed": False
+					}
+
+                return update_verification_status
+        except Exception as error:
+            raise error
 
 
     def delete_user(self, user_id: str) -> bool:

@@ -11,12 +11,14 @@ from database.models import Country as DBCountry
 from database.models import User as DBUser
 from database.models import UserIdentity as DBUserIdentity
 from domain.interfaces.repositories.i_user_repository import IUserRepository
-from domain.models.user import UserRelationSummary, User, UserProfile
+from domain.models.user import UserRelationSummary, User, UserProfile, UserVerificationResult
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
 from domain.models.userVerification import UserVerification
 from database.models import Follower as DBFollower
-from domain.mappers.user_relation_mapper import to_summary
+
+from domain.mappers.user_verification_mapper import to_user_verification_result
+from domain.mappers.user_relation_mapper import to_relation_summary
 from domain.mappers.profile_mapper import to_profile
 
 class UserRepository(IUserRepository):
@@ -205,18 +207,23 @@ class UserRepository(IUserRepository):
             return to_profile(current_user_id, row)
 
 
-    def verify_user_by_code(self, user_verification: UserVerification) -> str:
+    def verify_user_by_code(self, user_verification: UserVerification) -> UserVerificationResult:
         try:
             with SessionLocal() as session:
-                result = session.query(DBUser).filter(DBUser.verification_code == user_verification.code, DBUser.verification_code_token == user_verification.token).first()
-                if result is not None:
-                    return result.id
-                else:
-                    return ""
+                result = session.execute(
+                    select(
+                        DBUser.id,
+                        DBUser.username
+                    ).where(DBUser.verification_code == user_verification.code, DBUser.verification_code_token == user_verification.token)
+                ).first()
 
-        except (Exception) as e:
-            print(e)
-            return ""
+                if result is not None:
+                    return to_user_verification_result(result)
+                else:
+                    raise Exception("Aucun résultat trouvé")
+
+        except Exception as e:
+            raise e
 
 
     def update_verification_status(self, id: str) -> bool:
@@ -367,7 +374,7 @@ class UserRepository(IUserRepository):
                 .order_by(DBFollower.followed_at.desc())
             ).all()
 
-            return [to_summary(r) for r in rows]
+            return [to_relation_summary(r) for r in rows]
 
     def get_following(self, user_id: str, current_user_id: str) -> list[UserRelationSummary]:
         with SessionLocal() as session:
@@ -384,7 +391,7 @@ class UserRepository(IUserRepository):
                 .order_by(DBFollower.followed_at.desc())
             ).all()
 
-            return [to_summary(r) for r in rows]
+            return [to_relation_summary(r) for r in rows]
 
 
     # ---------- Connexion via un fournisseur externe (Google, Apple) ----------
