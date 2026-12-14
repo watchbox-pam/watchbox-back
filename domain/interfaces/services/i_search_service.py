@@ -10,6 +10,9 @@ class ISearchService(Protocol):
     def search_movies(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> List[Dict[str, Any]]:
         ...
 
+    def search_tv(self, search_term: str, providers: Optional[List[int]] = None, include_adult: bool = False) -> List[Dict[str, Any]]:
+        ...
+
     def search_actors(self, search_term: str, include_adult: bool = False) -> List[Dict[str, Any]]:
         ...
 
