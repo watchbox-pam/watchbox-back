@@ -6,6 +6,14 @@ from domain.interfaces.repositories.i_tv_watched_repository import ITvWatchedRep
 from domain.interfaces.services.i_tv_watched_service import ITvWatchedService
 
 
+class EpisodeNotAiredError(Exception):
+    """The episode has no air date yet, or airs later: it cannot be watched."""
+
+
+def is_aired(air_date: Optional[str]) -> bool:
+    return bool(air_date) and air_date <= datetime.date.today().isoformat()
+
+
 class TvWatchedService(ITvWatchedService):
     def __init__(self, watched_repository: ITvWatchedRepository, tv_repository: ITvRepository):
         self.watched_repository = watched_repository
@@ -24,6 +32,8 @@ class TvWatchedService(ITvWatchedService):
         episode = self.tv_repository.find_episode(tv_id, season_number, episode_number)
         if not episode:
             return None
+        if not is_aired(episode.get("air_date")):
+            raise EpisodeNotAiredError()
 
         self.watched_repository.add_watched(user_id, tv_id, [(season_number, episode_number, episode.get("runtime"))])
         self.watched_repository.add_to_history(user_id, tv_id)
@@ -39,11 +49,10 @@ class TvWatchedService(ITvWatchedService):
             return None
 
         # Only the episodes already aired: the next ones can't have been watched yet
-        today = datetime.date.today().isoformat()
         episodes = [
             (season_number, e["episode_number"], e.get("runtime"))
             for e in season.get("episodes") or []
-            if e.get("air_date") and e["air_date"] <= today
+            if is_aired(e.get("air_date"))
         ]
 
         self.watched_repository.add_watched(user_id, tv_id, episodes)

@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from service.tv_watched_service import TvWatchedService
+from service.tv_watched_service import EpisodeNotAiredError, TvWatchedService
 
 USER_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -18,7 +18,7 @@ def watched_repository():
 @pytest.fixture
 def tv_repository():
     repository = Mock()
-    repository.find_episode.return_value = {"runtime": 62}
+    repository.find_episode.return_value = {"runtime": 62, "air_date": "2011-04-17"}
     return repository
 
 
@@ -49,6 +49,16 @@ class TestTvWatchedService:
         tv_repository.find_episode.return_value = None
 
         assert service.mark_episode(USER_ID, 1399, 1, 99) is None
+        watched_repository.add_watched.assert_not_called()
+        watched_repository.add_to_history.assert_not_called()
+
+    # Un épisode pas encore sorti (ou sans date) ne peut pas être marqué
+    @pytest.mark.parametrize("air_date", [_date(7), None])
+    def test_mark_episode_not_aired(self, service, watched_repository, tv_repository, air_date):
+        tv_repository.find_episode.return_value = {"runtime": 50, "air_date": air_date}
+
+        with pytest.raises(EpisodeNotAiredError):
+            service.mark_episode(USER_ID, 1399, 9, 1)
         watched_repository.add_watched.assert_not_called()
         watched_repository.add_to_history.assert_not_called()
 

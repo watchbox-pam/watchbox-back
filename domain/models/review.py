@@ -27,3 +27,6 @@ class Review:
     parentId: int | None = None
     # Date de la dernière modification du texte (None = jamais modifié)
     editedAt: datetime | None = None
+    # Saison / épisode de la série tvId (None = review de la série ou de la saison)
+    seasonNumber: int | None = None
+    episodeNumber: int | None = None

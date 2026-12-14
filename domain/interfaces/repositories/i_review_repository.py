@@ -13,6 +13,16 @@ class IReviewRepository(Protocol):
     def get_user_rating(self, media_id: int, user_id: str) -> int | None:
         ...
 
+    def get_reviews_by_tv(
+        self, tv_id: int, season_number: int | None, episode_number: int | None, current_user_id: str
+    ) -> List[Review]:
+        ...
+
+    def get_user_tv_rating(
+        self, tv_id: int, season_number: int | None, episode_number: int | None, user_id: str
+    ) -> int | None:
+        ...
+
     def toggle_like(self, review_id: int, user_id: str) -> dict:
         ...
 

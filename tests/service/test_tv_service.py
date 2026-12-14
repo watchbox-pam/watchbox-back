@@ -4,7 +4,11 @@ import pytest
 
 from service.tv_service import TvService
 
-SERIES = {"id": 1399, "name": "Game of Thrones"}
+SERIES = {
+    "id": 1399,
+    "name": "Game of Thrones",
+    "seasons": [{"season_number": n} for n in (0, 1, 2, 3)],
+}
 SEASON = {"id": 3624, "season_number": 1, "name": "Saison 1", "episodes": [{"id": 63056, "episode_number": 1}]}
 EPISODE = {"id": 63056, "episode_number": 1, "name": "L'hiver vient"}
 
@@ -50,3 +54,27 @@ class TestTvServiceAdultFilter:
         repository.find_by_id.return_value = None
 
         assert service.find_episode(1399, 1, 1, False) is None
+
+
+class TestTvServiceSeasonNavigation:
+
+    # Saison du milieu : la précédente et la suivante
+    def test_middle_season(self, service):
+        season = service.find_season(1399, 2, False)
+
+        assert season["previous_season"] == 1
+        assert season["next_season"] == 3
+
+    # Première saison : pas de précédente, les épisodes spéciaux (saison 0) ne comptent pas
+    def test_first_season(self, service):
+        season = service.find_season(1399, 1, False)
+
+        assert season["previous_season"] is None
+        assert season["next_season"] == 2
+
+    # Dernière saison : pas de suivante
+    def test_last_season(self, service):
+        season = service.find_season(1399, 3, False)
+
+        assert season["previous_season"] == 2
+        assert season["next_season"] is None
