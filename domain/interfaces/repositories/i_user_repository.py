@@ -2,7 +2,7 @@ from typing import Protocol, Optional
 
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
-from domain.models.user import User, UserRelationSummary, UserProfile
+from domain.models.user import User, UserRelationSummary, UserProfile, UserVerificationResult
 from domain.models.userVerification import UserVerification
 
 
@@ -22,7 +22,7 @@ class IUserRepository(Protocol):
     def get_user_profile(self, id: str, current_user_id: str) -> Optional[UserProfile]:
         ...
 
-    def verify_user_by_code(self, user_verification: UserVerification) -> str:
+    def verify_user_by_code(self, user_verification: UserVerification) -> UserVerificationResult:
         ...
 
     def update_verification_status(self, id: str) -> bool:

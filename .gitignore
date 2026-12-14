@@ -178,3 +178,5 @@ cython_debug/
 node_modules/
 package-lock.json
 yarn.lock
+
+ml_model.pkl

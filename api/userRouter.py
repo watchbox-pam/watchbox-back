@@ -160,8 +160,13 @@ async def verify_user(user_verification: UserVerification, service: IUserService
     try:
         if user_verification.code == "" or user_verification.token == "":
             return False
-        verification_valid = service.verify_user(user_verification)
-        return verification_valid
+        verification_result = service.verify_user(user_verification)
+
+        if verification_result:
+            return verification_result
+        else:
+            raise HTTPException(status_code=400, detail="La vérification a échoué")
+
     except Exception as error:
         raise HTTPException(status_code=400, detail=str(error))
 
