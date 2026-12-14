@@ -56,6 +56,10 @@ class TvService(ITvService):
 
         episodes = [self._episode(e) for e in season.get("episodes") or []]
         air_dates = [e["air_date"] for e in episodes if e["air_date"]]
+        # Neighbours among the seasons shown on the series page (specials left out)
+        numbers = sorted(s["season_number"] for s in self._seasons(tv))
+        previous_season = max((n for n in numbers if n < season_number), default=None)
+        next_season = min((n for n in numbers if n > season_number), default=None)
 
         return {
             "id": season["id"],
@@ -75,6 +79,8 @@ class TvService(ITvService):
             "episodes": episodes,
             "casting": self._casting(season),
             "video_key": self._trailer_key(season),
+            "previous_season": previous_season,
+            "next_season": next_season,
         }
 
     def find_episode(self, tv_id: int, season_number: int, episode_number: int, include_adult: bool) -> Optional[dict]:
