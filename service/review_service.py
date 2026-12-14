@@ -15,7 +15,13 @@ class ReviewService(IReviewService):
         self.playlist_repository = playlist_repository
 
     def create_review(self, review: Review) -> bool:
+        # Seule une note signifie que le film a été vu : un simple commentaire ne l'ajoute pas à l'Historique
+        if review.rating is not None:
+            self._add_to_history(review)
 
+        return self.repository.create_review(review)
+
+    def _add_to_history(self, review: Review) -> None:
         user_playlists = self.playlist_repository.get_playlists_by_user_id(review.userId)
         user_history_id: str = ""
         for item in user_playlists:
@@ -43,8 +49,6 @@ class ReviewService(IReviewService):
             self.playlist_repository.touch_media_in_playlist(user_history_id, review.movieId)
         else:
             self.playlist_repository.add_media_to_playlist(user_history_id, review.movieId)
-
-        return self.repository.create_review(review)
 
     def get_reviews_by_media(self, media_id: int, current_user_id: str) -> List[Review]:
         return self.repository.get_reviews_by_media(media_id, current_user_id)
