@@ -23,12 +23,14 @@ from domain.models.movieReview import MovieReview
 ACTOR_CREDIT_TYPE = 1
 CREW_CREDIT_TYPE = 2
 DIRECTOR_JOB_ID = 537
+COMPOSER_JOB_ID = 1
+MUSIC_JOB_ID = 17
 TOP_BILLED_ORDER = 10
 
-# Acteurs principaux (order < 10) + réalisateurs : les seuls crédits utilisés par le scoring.
+# Acteurs principaux (order < 10) + réalisateurs + compositeurs : les seuls crédits utilisés par le scoring.
 _SCORED_CREDITS = or_(
     and_(DBCredit.type == ACTOR_CREDIT_TYPE, DBCredit.order < TOP_BILLED_ORDER),
-    and_(DBCredit.type == CREW_CREDIT_TYPE, DBCredit.job_id == DIRECTOR_JOB_ID),
+    and_(DBCredit.type == CREW_CREDIT_TYPE, DBCredit.job_id.in_([DIRECTOR_JOB_ID, COMPOSER_JOB_ID, MUSIC_JOB_ID])),
 )
 # Mots-clés et crédits sont en LEFT JOIN : un film sans mot-clé (ou sans crédit utilisable)
 # reste candidat et est noté sur ses autres signaux. Le FILTER écarte la ligne NULL du LEFT JOIN :
@@ -50,8 +52,15 @@ def _with_scoring_data(query):
 
 
 def _to_credits(pairs) -> List[dict]:
-    return [{"person_id": int(person_id), "job_id": int(job_id) if job_id is not None else None}
-            for person_id, job_id in pairs or []]
+    credits = [{"person_id": int(person_id), "job_id": int(job_id) if job_id is not None else None}
+               for person_id, job_id in pairs or []]
+    has_composer = any(c["job_id"] == COMPOSER_JOB_ID for c in credits)
+    return [
+        {**c, "job_id": COMPOSER_JOB_ID} if c["job_id"] == MUSIC_JOB_ID else c
+        for c in credits
+        if not (has_composer and c["job_id"] == MUSIC_JOB_ID)
+    ]
+
 
 
 class RecommendationRepository(IRecommendationRepository):
