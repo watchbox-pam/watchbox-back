@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from unittest.mock import Mock
 
 from api.tvRouter import tv_router, get_tv_service, get_tv_watched_service
+from service.tv_watched_service import EpisodeNotAiredError
 from api.auth.verify_auth_token import check_jwt_token, get_adult_content
 from domain.models.tv import PopularTvList
 
@@ -264,6 +265,15 @@ class TestTvWatchedRouter:
         assert response.status_code == 200
         assert response.json() == WATCHED
         mock_watched_service.mark_episode.assert_called_once_with(USER_ID, 1399, 1, 2)
+
+    # Test pour marquer un épisode pas encore sorti
+    def test_mark_episode_not_aired(self, client, mock_watched_service):
+        mock_watched_service.mark_episode.side_effect = EpisodeNotAiredError()
+
+        response = client.put("/tv/id/1399/season/9/episode/1/watched")
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Episode not aired yet"
 
     # Test pour marquer un épisode qui n'existe pas
     def test_mark_episode_not_found(self, client, mock_watched_service):

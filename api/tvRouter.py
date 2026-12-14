@@ -11,7 +11,7 @@ from domain.interfaces.services.i_tv_watched_service import ITvWatchedService
 from repository.tv_repository import TvRepository
 from repository.tv_watched_repository import TvWatchedRepository
 from service.tv_service import TvService
-from service.tv_watched_service import TvWatchedService
+from service.tv_watched_service import EpisodeNotAiredError, TvWatchedService
 
 tv_router = APIRouter(prefix="/tv", tags=["TV"])
 
@@ -127,9 +127,13 @@ def get_tv_watched(tv_id: int, user_id: str = Depends(check_jwt_token), service:
 def mark_tv_episode_watched(tv_id: int, season_number: int, episode_number: int, user_id: str = Depends(check_jwt_token), service: ITvWatchedService = Depends(get_tv_watched_service)):
     """
         Marks an episode as watched
-        :return: the updated list / or a 404 error if the episode does not exist
+        :return: the updated list / or a 404 error if the episode does not exist,
+            a 400 error if it has not aired yet
         """
-    watched = service.mark_episode(user_id, tv_id, season_number, episode_number)
+    try:
+        watched = service.mark_episode(user_id, tv_id, season_number, episode_number)
+    except EpisodeNotAiredError:
+        raise HTTPException(status_code=400, detail="Episode not aired yet")
     if watched is None:
         raise HTTPException(status_code=404, detail="Episode not found")
     return watched
