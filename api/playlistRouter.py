@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi import UploadFile, File
-from typing import List, Optional
+from typing import List, Literal, Optional
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.interfaces.services.i_playlist_service import IPlaylistService
 from domain.models.playlist import Playlist
@@ -71,9 +71,10 @@ async def get_playlists_by_user_id(user_id: str, service: IPlaylistService = Dep
 async def add_media_to_playlist(
     playlist_id: str,
     media_id: int,
+    media_type: Literal["movie", "tv"] = "movie",
     service: IPlaylistService = Depends(get_playlist_service)
 ):
-    success = service.add_media_to_playlist(playlist_id, media_id)
+    success = service.add_media_to_playlist(playlist_id, media_id, media_type)
     if not success:
         raise HTTPException(status_code=400, detail="Erreur lors de l'ajout du média à la playlist")
     return success
@@ -92,10 +93,11 @@ async def get_media_in_playlist(
 async def remove_media_from_playlist(
     playlist_id: str,
     media_id: int,
+    media_type: Literal["movie", "tv"] = "movie",
     service: IPlaylistService = Depends(get_playlist_service)
 ):
     try:
-        success = service.remove_media_from_playlist(playlist_id, media_id)
+        success = service.remove_media_from_playlist(playlist_id, media_id, media_type)
         if not success:
             raise HTTPException(status_code=400, detail="Erreur lors de la suppression du média de la playlist")
         return success

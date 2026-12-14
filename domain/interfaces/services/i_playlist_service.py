@@ -21,13 +21,13 @@ class IPlaylistService(Protocol):
     def get_playlists_by_user_id(self, user_id: str) -> List[Playlist]:
         ...
 
-    def add_media_to_playlist(self, playlist_id: str, media_id: int) -> bool:
+    def add_media_to_playlist(self, playlist_id: str, media_id: int, media_type: str = "movie") -> bool:
         ...
 
     def get_media_in_playlist(self, playlist_id: str) -> List[MediaItem]:
         ...
 
-    def remove_media_from_playlist(self, playlist_id: str, media_id: int) -> bool:
+    def remove_media_from_playlist(self, playlist_id: str, media_id: int, media_type: str = "movie") -> bool:
         ...
 
     def get_movie_runtime_by_playlist_title(self, playlist_id: str) -> dict:
