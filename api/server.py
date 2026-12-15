@@ -1,3 +1,4 @@
+import logging
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -13,14 +14,16 @@ from api.quizRouter import quiz_router
 from api.auth.verify_auth_token import check_jwt_token
 from api.countryRouter import country_router
 from api.movieRouter import movie_router
+from api.tvRouter import tv_router
 from api.providerRouter import provider_router
 from api.recommendationRouter import recommendation_router
 from api.userRouter import user_router
+from api.userMeRouter import user_me_router
 from api.playlistRouter import playlist_router
 from api.personRouter import person_router
 from api.reviewRouter import review_router
 from api.swipeRouter import swipe_router
-from repository.recommentation_repository import RecommendationRepository
+from repository.recommendation_repository import RecommendationRepository
 from repository.playlist_repository import PlaylistRepository
 from repository.quiz_repository import QuizRepository
 from service.training_service import TrainingService
@@ -29,12 +32,17 @@ from service.quiz_service import QuizService, GENRE_SLUG_TO_ID
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
 origins: list[str] = [os.getenv("FRONTEND_BASE_URL"), os.getenv("ADMIN_FRONTEND_BASE_URL")]
 training_service = TrainingService(RecommendationRepository(), PlaylistRepository())
 scheduler = BackgroundScheduler()
 
 def _train_and_refresh():
-    training_service.build_and_train()
+    try:
+        training_service.build_and_train()
+    except Exception:
+        logger.exception("Entraînement ML échoué, conservation du modèle précédent")
     refresh_ml()
 
 def _prewarm_quiz():
@@ -51,9 +59,8 @@ def _prewarm_quiz():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("Entraînement initial du modèle ML...")
-    _train_and_refresh()
-    print("Modèle prêt !")
+    refresh_ml()
+    threading.Thread(target=_train_and_refresh, daemon=True).start()
     threading.Thread(target=_prewarm_quiz, daemon=True).start()
     scheduler.add_job(_train_and_refresh, 'cron', hour=3)
     scheduler.start()
@@ -71,8 +78,10 @@ def initServer(app: FastAPI) -> AppType:
     )
     app.include_router(country_router)
     app.include_router(movie_router, dependencies=[Depends(check_jwt_token)])
+    app.include_router(tv_router, dependencies=[Depends(check_jwt_token)])
     app.include_router(recommendation_router, dependencies=[Depends(check_jwt_token)])
     app.include_router(user_router)
+    app.include_router(user_me_router)
     app.include_router(admin_router)
     app.include_router(playlist_router, dependencies=[Depends(check_jwt_token)])
     app.include_router(person_router, dependencies=[Depends(check_jwt_token)])

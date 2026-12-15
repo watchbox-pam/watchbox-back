@@ -1,7 +1,9 @@
 from datetime import datetime
 
+from sqlalchemy import insert, select
+
 from database.db import SessionLocal
-from database.models import t_swipe, t_review
+from database.models import Review as DBReview, Swipe as DBSwipe
 
 DIRECTION_TO_RATING = {"like": 8, "dislike": 2}
 
@@ -11,16 +13,16 @@ class SwipeRepository:
         try:
             with SessionLocal() as session:
                 existing = session.execute(
-                    t_swipe.select().where(
-                        t_swipe.c.user_id == user_id,
-                        t_swipe.c.movie_id == movie_id
+                    select(DBSwipe.id).where(
+                        DBSwipe.user_id == user_id,
+                        DBSwipe.movie_id == movie_id
                     )
                 ).first()
 
                 if existing:
                     return {"is_duplicate": True}
 
-                session.execute(t_swipe.insert().values(
+                session.execute(insert(DBSwipe).values(
                     user_id=user_id,
                     movie_id=movie_id,
                     direction=direction,
@@ -28,7 +30,7 @@ class SwipeRepository:
                 ))
 
                 if direction in DIRECTION_TO_RATING:
-                    session.execute(t_review.insert().values(
+                    session.execute(insert(DBReview).values(
                         rating=DIRECTION_TO_RATING[direction],
                         comment=None,
                         has_spoiler_warning=False,

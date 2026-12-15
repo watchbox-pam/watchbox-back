@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
-from typing import List, Optional
+from fastapi import UploadFile, File
+from typing import List, Literal, Optional
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.interfaces.services.i_playlist_service import IPlaylistService
 from domain.models.playlist import Playlist
@@ -8,6 +9,8 @@ from repository.movie_repository import MovieRepository
 from repository.playlist_repository import PlaylistRepository
 from service.playlist_service import PlaylistService
 from domain.models.playlist import PlaylistUpdateRequest, RuntimeResponse
+from domain.models.playlist import ImportProvider
+from api.auth.verify_auth_token import check_jwt_token
 import logging
 
 logging.basicConfig(level=logging.INFO)
@@ -68,9 +71,10 @@ async def get_playlists_by_user_id(user_id: str, service: IPlaylistService = Dep
 async def add_media_to_playlist(
     playlist_id: str,
     media_id: int,
+    media_type: Literal["movie", "tv"] = "movie",
     service: IPlaylistService = Depends(get_playlist_service)
 ):
-    success = service.add_media_to_playlist(playlist_id, media_id)
+    success = service.add_media_to_playlist(playlist_id, media_id, media_type)
     if not success:
         raise HTTPException(status_code=400, detail="Erreur lors de l'ajout du média à la playlist")
     return success
@@ -89,10 +93,11 @@ async def get_media_in_playlist(
 async def remove_media_from_playlist(
     playlist_id: str,
     media_id: int,
+    media_type: Literal["movie", "tv"] = "movie",
     service: IPlaylistService = Depends(get_playlist_service)
 ):
     try:
-        success = service.remove_media_from_playlist(playlist_id, media_id)
+        success = service.remove_media_from_playlist(playlist_id, media_id, media_type)
         if not success:
             raise HTTPException(status_code=400, detail="Erreur lors de la suppression du média de la playlist")
         return success
@@ -110,3 +115,18 @@ async def get_playlist_runtime(
         raise e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur serveur : {str(e)}")
+    
+@playlist_router.post("/import/{import_id}", response_model=bool)
+async def add_file_to_watchlist(
+    import_id: ImportProvider,
+    service: IPlaylistService = Depends(get_playlist_service),
+    user_id: str = Depends(check_jwt_token),
+    file: UploadFile = File(...)
+):
+    """
+    Add imported file to the playlist
+    """
+    success = service.add_file_to_watchlist(user_id, file, import_id.value)
+    if not success:
+        raise HTTPException(status_code=400, detail="Erreur lors de l'ajout du média à la playlist")
+    return success

@@ -1,17 +1,17 @@
 from typing import List, Optional
 
-from sqlalchemy import Integer, and_, case, cast, distinct, func, or_, select
+from sqlalchemy import Integer, and_, case, cast, distinct, func, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from database.db import SessionLocal
 from database.models import (
+    Credit as DBCredit,
     Movie,
     Person,
+    QuizQuestion as DBQuizQuestion,
+    QuizScore as DBQuizScore,
     User,
-    t_credit,
     t_movie_movie_genre,
-    t_quiz_question,
-    t_quiz_score,
 )
 from domain.interfaces.repositories.i_quiz_repository import IQuizRepository
 from domain.models.quiz import GenreScore, LeaderboardEntry, QuizQuestion, UserScores
@@ -26,7 +26,7 @@ class QuizRepository(IQuizRepository):
         questions = []
         try:
             with SessionLocal() as session:
-                
+
                 no_image_types = [
                     "same_director",
                     "film_not_by_director",
@@ -36,11 +36,11 @@ class QuizRepository(IQuizRepository):
                 ]
                 image_expr = case(
                     (
-                        t_quiz_question.c.question_type.in_(no_image_types),
-                        t_quiz_question.c.image_path,
+                        DBQuizQuestion.question_type.in_(no_image_types),
+                        DBQuizQuestion.image_path,
                     ),
                     else_=func.coalesce(
-                        t_quiz_question.c.image_path,
+                        DBQuizQuestion.image_path,
                         Movie.backdrop_path,
                         Movie.poster_path,
                     ),
@@ -52,26 +52,21 @@ class QuizRepository(IQuizRepository):
                 # dans une sous-requête pour le tirage aléatoire final.
                 subq = (
                     select(
-                        t_quiz_question.c.id,
-                        t_quiz_question.c.genre_slug,
-                        t_quiz_question.c.question_type,
-                        t_quiz_question.c.question_text,
-                        t_quiz_question.c.correct_answer,
-                        t_quiz_question.c.wrong_answer_1,
-                        t_quiz_question.c.wrong_answer_2,
-                        t_quiz_question.c.wrong_answer_3,
+                        DBQuizQuestion.id,
+                        DBQuizQuestion.genre_slug,
+                        DBQuizQuestion.question_type,
+                        DBQuizQuestion.question_text,
+                        DBQuizQuestion.correct_answer,
+                        DBQuizQuestion.wrong_answer_1,
+                        DBQuizQuestion.wrong_answer_2,
+                        DBQuizQuestion.wrong_answer_3,
                         image_expr,
                     )
-                    .select_from(
-                        t_quiz_question.join(
-                            Movie.__table__,
-                            Movie.id == t_quiz_question.c.movie_id,
-                            isouter=True,
-                        )
-                    )
-                    .where(t_quiz_question.c.genre_slug == genre_slug)
-                    .distinct(t_quiz_question.c.movie_id)
-                    .order_by(t_quiz_question.c.movie_id, func.random())
+                    .select_from(DBQuizQuestion)
+                    .join(Movie, Movie.id == DBQuizQuestion.movie_id, isouter=True)
+                    .where(DBQuizQuestion.genre_slug == genre_slug)
+                    .distinct(DBQuizQuestion.movie_id)
+                    .order_by(DBQuizQuestion.movie_id, func.random())
                     .subquery()
                 )
                 stmt = select(subq).order_by(func.random()).limit(count)
@@ -94,8 +89,8 @@ class QuizRepository(IQuizRepository):
             with SessionLocal() as session:
                 stmt = (
                     select(func.count())
-                    .select_from(t_quiz_question)
-                    .where(t_quiz_question.c.genre_slug == genre_slug)
+                    .select_from(DBQuizQuestion)
+                    .where(DBQuizQuestion.genre_slug == genre_slug)
                 )
                 return session.execute(stmt).scalar() or 0
         except Exception as e:
@@ -107,8 +102,8 @@ class QuizRepository(IQuizRepository):
         try:
             with SessionLocal() as session:
                 stmt = (
-                    select(t_quiz_question.c.genre_slug, func.count())
-                    .group_by(t_quiz_question.c.genre_slug)
+                    select(DBQuizQuestion.genre_slug, func.count())
+                    .group_by(DBQuizQuestion.genre_slug)
                 )
                 for slug, n in session.execute(stmt):
                     counts[slug] = n
@@ -124,7 +119,7 @@ class QuizRepository(IQuizRepository):
                 for q in questions:
                     try:
                         with session.begin_nested():
-                            session.execute(t_quiz_question.insert().values(**q))
+                            session.execute(insert(DBQuizQuestion).values(**q))
                     except Exception:
                         pass
                 session.commit()
@@ -134,7 +129,7 @@ class QuizRepository(IQuizRepository):
     def upsert_score(self, user_id: str, genre_slug: str, points: int) -> int:
         try:
             with SessionLocal() as session:
-                stmt = pg_insert(t_quiz_score).values(
+                stmt = pg_insert(DBQuizScore).values(
                     user_id=user_id,
                     genre_slug=genre_slug,
                     total_score=points,
@@ -144,11 +139,11 @@ class QuizRepository(IQuizRepository):
                 stmt = stmt.on_conflict_do_update(
                     index_elements=["user_id", "genre_slug"],
                     set_={
-                        "total_score": t_quiz_score.c.total_score + stmt.excluded.total_score,
-                        "games_played": t_quiz_score.c.games_played + 1,
+                        "total_score": DBQuizScore.total_score + stmt.excluded.total_score,
+                        "games_played": DBQuizScore.games_played + 1,
                         "updated_at": func.now(),
                     },
-                ).returning(t_quiz_score.c.total_score)
+                ).returning(DBQuizScore.total_score)
                 new_score = session.execute(stmt).scalar()
                 session.commit()
                 return new_score or 0
@@ -162,14 +157,15 @@ class QuizRepository(IQuizRepository):
             with SessionLocal() as session:
                 stmt = (
                     select(
-                        t_quiz_score.c.user_id,
+                        DBQuizScore.user_id,
                         User.username,
                         User.profile_picture_path,
-                        t_quiz_score.c.total_score,
+                        DBQuizScore.total_score,
                     )
-                    .select_from(t_quiz_score.join(User, User.id == t_quiz_score.c.user_id))
-                    .where(t_quiz_score.c.genre_slug == "global")
-                    .order_by(t_quiz_score.c.total_score.desc())
+                    .select_from(DBQuizScore)
+                    .join(User, User.id == DBQuizScore.user_id)
+                    .where(DBQuizScore.genre_slug == "global")
+                    .order_by(DBQuizScore.total_score.desc())
                     .limit(limit)
                 )
                 for rank, row in enumerate(session.execute(stmt), start=1):
@@ -193,11 +189,11 @@ class QuizRepository(IQuizRepository):
             with SessionLocal() as session:
                 stmt = (
                     select(
-                        t_quiz_score.c.genre_slug,
-                        t_quiz_score.c.total_score,
-                        t_quiz_score.c.games_played,
+                        DBQuizScore.genre_slug,
+                        DBQuizScore.total_score,
+                        DBQuizScore.games_played,
                     )
-                    .where(t_quiz_score.c.user_id == user_id)
+                    .where(DBQuizScore.user_id == user_id)
                 )
                 for row in session.execute(stmt):
                     if row[0] == "global":
@@ -222,17 +218,17 @@ class QuizRepository(IQuizRepository):
             with SessionLocal() as session:
                 stmt = (
                     select(
-                        t_quiz_question.c.id,
-                        t_quiz_question.c.genre_slug,
-                        t_quiz_question.c.question_type,
-                        t_quiz_question.c.question_text,
-                        t_quiz_question.c.correct_answer,
-                        t_quiz_question.c.wrong_answer_1,
-                        t_quiz_question.c.wrong_answer_2,
-                        t_quiz_question.c.wrong_answer_3,
-                        t_quiz_question.c.image_path,
+                        DBQuizQuestion.id,
+                        DBQuizQuestion.genre_slug,
+                        DBQuizQuestion.question_type,
+                        DBQuizQuestion.question_text,
+                        DBQuizQuestion.correct_answer,
+                        DBQuizQuestion.wrong_answer_1,
+                        DBQuizQuestion.wrong_answer_2,
+                        DBQuizQuestion.wrong_answer_3,
+                        DBQuizQuestion.image_path,
                     )
-                    .where(t_quiz_question.c.id.in_(question_ids))
+                    .where(DBQuizQuestion.id.in_(question_ids))
                 )
                 for row in session.execute(stmt):
                     questions.append(QuizQuestion(
@@ -255,15 +251,13 @@ class QuizRepository(IQuizRepository):
                 subq = (
                     select(Person.name.label("name"))
                     .distinct()
-                    .select_from(
-                        t_credit
-                        .join(Person, Person.id == t_credit.c.person_id)
-                        .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == t_credit.c.movie_id)
-                    )
+                    .select_from(DBCredit)
+                    .join(Person, Person.id == DBCredit.person_id)
+                    .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == DBCredit.movie_id)
                     .where(
-                        t_credit.c.job_id == JOB_ID_DIRECTOR,
+                        DBCredit.job_id == JOB_ID_DIRECTOR,
                         t_movie_movie_genre.c.genre_id == genre_id,
-                        t_credit.c.movie_id != exclude_movie_id,
+                        DBCredit.movie_id != exclude_movie_id,
                         Person.name.isnot(None),
                     )
                     .subquery()
@@ -280,16 +274,14 @@ class QuizRepository(IQuizRepository):
                 subq = (
                     select(Person.name.label("name"))
                     .distinct()
-                    .select_from(
-                        t_credit
-                        .join(Person, Person.id == t_credit.c.person_id)
-                        .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == t_credit.c.movie_id)
-                    )
+                    .select_from(DBCredit)
+                    .join(Person, Person.id == DBCredit.person_id)
+                    .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == DBCredit.movie_id)
                     .where(
-                        t_credit.c.job_id == JOB_ID_ACTOR,
-                        t_credit.c.order <= 2,
+                        DBCredit.job_id == JOB_ID_ACTOR,
+                        DBCredit.order <= 2,
                         t_movie_movie_genre.c.genre_id == genre_id,
-                        t_credit.c.movie_id != exclude_movie_id,
+                        DBCredit.movie_id != exclude_movie_id,
                         Person.name.isnot(None),
                     )
                     .subquery()
@@ -305,15 +297,16 @@ class QuizRepository(IQuizRepository):
             with SessionLocal() as session:
                 stmt = (
                     select(Person.name)
-                    .select_from(t_credit.join(Person, Person.id == t_credit.c.person_id))
+                    .select_from(DBCredit)
+                    .join(Person, Person.id == DBCredit.person_id)
                     .where(
-                        t_credit.c.movie_id == movie_id,
-                        t_credit.c.job_id == JOB_ID_ACTOR,
-                        t_credit.c.order <= 5,
+                        DBCredit.movie_id == movie_id,
+                        DBCredit.job_id == JOB_ID_ACTOR,
+                        DBCredit.order <= 5,
                         Person.name.isnot(None),
                     )
                     .group_by(Person.name)
-                    .order_by(func.min(t_credit.c.order))
+                    .order_by(func.min(DBCredit.order))
                     .limit(limit)
                 )
                 return [row[0] for row in session.execute(stmt)]
@@ -321,24 +314,24 @@ class QuizRepository(IQuizRepository):
             print(e)
             return []
 
-    def get_films_not_by_director(self, genre_id: int, director_name: str, exclude_movie_id: int, limit: int) -> List[str]:
+    def get_films_not_by_director(self, genre_id: int, director_name: str, exclude_movie_id: int, limit: int) -> List[
+        str]:
         try:
             with SessionLocal() as session:
                 directed_by = (
-                    select(t_credit.c.movie_id)
-                    .select_from(t_credit.join(Person, Person.id == t_credit.c.person_id))
+                    select(DBCredit.movie_id)
+                    .select_from(DBCredit)
+                    .join(Person, Person.id == DBCredit.person_id)
                     .where(
-                        t_credit.c.job_id == JOB_ID_DIRECTOR,
+                        DBCredit.job_id == JOB_ID_DIRECTOR,
                         Person.name == director_name,
                     )
                 )
                 subq = (
                     select(Movie.title.label("title"))
                     .distinct()
-                    .select_from(
-                        Movie.__table__
-                        .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
-                    )
+                    .select_from(Movie)
+                    .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
                     .where(
                         t_movie_movie_genre.c.genre_id == genre_id,
                         Movie.id != exclude_movie_id,
@@ -362,14 +355,12 @@ class QuizRepository(IQuizRepository):
                         func.array_agg(distinct(Movie.title)).label("titles"),
                         func.min(Movie.id).label("rep_movie_id"),
                     )
-                    .select_from(
-                        t_credit
-                        .join(Person, Person.id == t_credit.c.person_id)
-                        .join(Movie.__table__, Movie.id == t_credit.c.movie_id)
-                        .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
-                    )
+                    .select_from(DBCredit)
+                    .join(Person, Person.id == DBCredit.person_id)
+                    .join(Movie, Movie.id == DBCredit.movie_id)
+                    .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
                     .where(
-                        t_credit.c.job_id == JOB_ID_DIRECTOR,
+                        DBCredit.job_id == JOB_ID_DIRECTOR,
                         t_movie_movie_genre.c.genre_id == genre_id,
                         Person.name.isnot(None),
                         Movie.title.isnot(None),
@@ -390,22 +381,20 @@ class QuizRepository(IQuizRepository):
                 stmt = (
                     select(
                         Person.name,
-                        t_credit.c.character,
+                        DBCredit.character,
                         Movie.title,
                         Movie.id,
                         func.coalesce(Movie.backdrop_path, Movie.poster_path),
                     )
-                    .select_from(
-                        t_credit
-                        .join(Person, Person.id == t_credit.c.person_id)
-                        .join(Movie.__table__, Movie.id == t_credit.c.movie_id)
-                        .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
-                    )
+                    .select_from(DBCredit)
+                    .join(Person, Person.id == DBCredit.person_id)
+                    .join(Movie, Movie.id == DBCredit.movie_id)
+                    .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
                     .where(
-                        t_credit.c.job_id == JOB_ID_ACTOR,
-                        t_credit.c.order <= 3,
-                        t_credit.c.character.isnot(None),
-                        t_credit.c.character != "",
+                        DBCredit.job_id == JOB_ID_ACTOR,
+                        DBCredit.order <= 3,
+                        DBCredit.character.isnot(None),
+                        DBCredit.character != "",
                         t_movie_movie_genre.c.genre_id == genre_id,
                         Person.name.isnot(None),
                         Movie.title.isnot(None),
@@ -446,28 +435,27 @@ class QuizRepository(IQuizRepository):
                         Movie.title,
                         Movie.backdrop_path,
                         Movie.poster_path,
-                        func.max(case((t_credit.c.job_id == JOB_ID_DIRECTOR, Person.name))).label("director"),
-                        func.max(case((and_(t_credit.c.job_id == JOB_ID_ACTOR, t_credit.c.order == 0), Person.name))).label("main_actor"),
+                        func.max(case((DBCredit.job_id == JOB_ID_DIRECTOR, Person.name))).label("director"),
+                        func.max(case((and_(DBCredit.job_id == JOB_ID_ACTOR, DBCredit.order == 0), Person.name))).label(
+                            "main_actor"),
                         cast(func.extract("year", Movie.release_date), Integer).label("release_year"),
                         Movie.budget,
                         Movie.runtime,
                     )
-                    .select_from(
-                        Movie.__table__
-                        .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
-                        .join(
-                            t_credit,
-                            and_(
-                                t_credit.c.movie_id == Movie.id,
-                                or_(
-                                    t_credit.c.job_id == JOB_ID_DIRECTOR,
-                                    and_(t_credit.c.job_id == JOB_ID_ACTOR, t_credit.c.order == 0),
-                                ),
+                    .select_from(Movie)
+                    .join(t_movie_movie_genre, t_movie_movie_genre.c.movie_id == Movie.id)
+                    .join(
+                        DBCredit,
+                        and_(
+                            DBCredit.movie_id == Movie.id,
+                            or_(
+                                DBCredit.job_id == JOB_ID_DIRECTOR,
+                                and_(DBCredit.job_id == JOB_ID_ACTOR, DBCredit.order == 0),
                             ),
-                            isouter=True,
-                        )
-                        .join(Person, Person.id == t_credit.c.person_id, isouter=True)
+                        ),
+                        isouter=True,
                     )
+                    .join(Person, Person.id == DBCredit.person_id, isouter=True)
                     .where(
                         t_movie_movie_genre.c.genre_id == genre_id,
                         Movie.title.isnot(None),

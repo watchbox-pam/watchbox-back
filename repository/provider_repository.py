@@ -18,6 +18,7 @@ class ProviderRepository:
                     "id": item.get("provider_id"),
                     "name": item.get("provider_name", ""),
                     "logo_path": item.get("logo_path"),
+                    "display_priority": (item.get("display_priorities") or {}).get("FR", item.get("display_priority")),
                 })
 
         return providers
@@ -69,3 +70,12 @@ class ProviderRepository:
             return "buy"
         else:
             return "unknown"
+
+    def get_movie_imports(self) -> List[Dict[str, Any]]:
+        """
+        Get all available import options for streaming providers
+        """
+
+        imports = [{"id": 1, "logo_path": "/rK1KljqmbvO9HQa1PBFLILWah72.png", "name": "Netflix"}, {"id": 2, "logo_path": "/rK1KljqmbvO9HQa1PBFLILWah72.png", "name": "Letterboxd"}]
+    
+        return imports
