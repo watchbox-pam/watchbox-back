@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 from domain.interfaces.repositories.i_provider_repository import IProviderRepository
 from domain.interfaces.repositories.i_user_provider_repository import IUserProviderRepository
 from domain.interfaces.services.i_user_provider_service import IUserProviderService
-from domain.models.providerErrors import InvalidProviderError, ProviderCatalogUnavailableError
+from domain.models.provider_errors import InvalidProviderError, ProviderCatalogUnavailableError
 
 
 class UserProviderService(IUserProviderService):

@@ -4,7 +4,7 @@ from domain.interfaces.services.i_calendar_service import ICalendarService
 from domain.interfaces.repositories.i_event_repository import IEventRepository
 from domain.interfaces.repositories.i_film_festival_repository import IFilmFestivalRepository
 from domain.models.event import Event, EventCreate
-from domain.models.filmFestivals import FilmFestival
+from domain.models.film_festivals import FilmFestival
 
 class CalendarService(ICalendarService):
     def __init__(

@@ -2,7 +2,7 @@ import datetime
 
 import pytest
 
-from domain.models.providerErrors import InvalidProviderError, ProviderCatalogUnavailableError
+from domain.models.provider_errors import InvalidProviderError, ProviderCatalogUnavailableError
 from service.user_provider_service import UserProviderService
 
 CATALOG = [

@@ -3,7 +3,7 @@ from typing import Protocol, Optional, List
 from domain.models.movie import Movie, PopularMovieList, MovieDetail
 
 
-from domain.models.movieRecommendation import MovieRecommendation
+from domain.models.movie_recommendation import MovieRecommendation
 from domain.models.movie_list_item import MovieListItem
 
 

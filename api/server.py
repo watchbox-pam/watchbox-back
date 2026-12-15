@@ -23,7 +23,7 @@ from api.playlistRouter import playlist_router
 from api.personRouter import person_router
 from api.reviewRouter import review_router
 from api.swipeRouter import swipe_router
-from repository.recommentation_repository import RecommendationRepository
+from repository.recommendation_repository import RecommendationRepository
 from repository.playlist_repository import PlaylistRepository
 from repository.quiz_repository import QuizRepository
 from service.training_service import TrainingService

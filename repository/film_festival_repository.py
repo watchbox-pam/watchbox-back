@@ -1,6 +1,6 @@
 from typing import List, Optional
 from domain.interfaces.repositories.i_film_festival_repository import IFilmFestivalRepository
-from domain.models.filmFestivals import FilmFestival
+from domain.models.film_festivals import FilmFestival
 
 class FilmFestivalRepository(IFilmFestivalRepository):
     def __init__(self):

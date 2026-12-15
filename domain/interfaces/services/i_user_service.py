@@ -1,11 +1,11 @@
 from typing import Protocol, Optional
 
-from domain.models.googleRegistration import GoogleRegistration
+from domain.models.google_registration import GoogleRegistration
 from domain.models.user import User, UserProfile
-from domain.models.userLogin import UserLogin
-from domain.models.userPassword import UserPassword
-from domain.models.userSignup import UserSignup
-from domain.models.userVerification import UserVerification
+from domain.models.user_login import UserLogin
+from domain.models.user_password import UserPassword
+from domain.models.user_signup import UserSignup
+from domain.models.user_verification import UserVerification
 
 
 class IUserService(Protocol):

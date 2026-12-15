@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 import service.user_service as user_service_module
-from domain.models.authErrors import AccountConflictError, InvalidRegistrationTokenError
-from domain.models.googleRegistration import GoogleRegistration
+from domain.models.auth_errors import AccountConflictError, InvalidRegistrationTokenError
+from domain.models.google_registration import GoogleRegistration
 from service.user_service import UserService
 from utils.registration_token import create_registration_token
 

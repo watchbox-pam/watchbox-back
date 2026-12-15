@@ -6,7 +6,7 @@ from google.auth import exceptions as google_exceptions
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 
-from domain.models.authErrors import ExternalAuthUnavailableError, InvalidExternalTokenError
+from domain.models.auth_errors import ExternalAuthUnavailableError, InvalidExternalTokenError
 
 load_dotenv()
 

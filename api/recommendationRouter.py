@@ -7,7 +7,7 @@ from domain.interfaces.repositories.i_recommendation_repository import IRecommen
 from domain.interfaces.services.i_recommendation_service import IRecommendationService
 from domain.models.emotion import Emotion
 from repository.playlist_repository import PlaylistRepository
-from repository.recommentation_repository import RecommendationRepository
+from repository.recommendation_repository import RecommendationRepository
 from service.recommendation_service import RecommendationService
 
 recommendation_router = APIRouter(prefix="/recommendations", tags=["Recommendations"])

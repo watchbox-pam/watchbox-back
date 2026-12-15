@@ -8,9 +8,9 @@ from typing import List
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.interfaces.repositories.i_recommendation_repository import IRecommendationRepository
 from domain.interfaces.services.i_recommendation_service import IRecommendationService
-from domain.models.movieRecommendation import MovieRecommendation
+from domain.models.movie_recommendation import MovieRecommendation
 from domain.models.emotion import Emotion, EMOTION_GENRES, emotions_of
-from domain.models.movieReview import MovieReview
+from domain.models.movie_review import MovieReview
 from service.ml_state import get_ml
 
 SKIP_PENALTY = 0.5
