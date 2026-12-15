@@ -1,7 +1,7 @@
-from typing import Optional
+from typing import Optional, Annotated
 
 from fastapi import APIRouter
-from fastapi.params import Depends
+from fastapi.params import Depends, Form
 from starlette.exceptions import HTTPException
 from pydantic import BaseModel
 import uuid
@@ -16,6 +16,7 @@ from domain.models.authErrors import (
     InvalidRegistrationTokenError,
 )
 from domain.models.googleRegistration import GoogleRegistration
+from domain.models.profile_update_request import ProfileForm, ProfileFiles
 from domain.models.userLogin import UserLogin
 from domain.models.userPassword import UserPassword
 from domain.models.userSignup import UserSignup
@@ -154,6 +155,18 @@ async def get_user_profile(user_id: str,
     except Exception as error:
         print(f"error 3 is {error}")
         raise HTTPException(status_code=400, detail=str(error))
+
+@user_router.get("/profile/edit")
+async def get_user_edit_info(current_user_id: str = Depends(check_jwt_token),
+                              service: IUserService = Depends(get_user_service)):
+    pass
+
+@user_router.patch("/profile/edit")
+async def update_user_profile(data: Annotated[ProfileForm, Form()],
+                              files: Annotated[ProfileFiles, Depends()],
+                              current_user_id: str = Depends(check_jwt_token),
+                              service: IUserService = Depends(get_user_service)):
+    pass
 
 @user_router.post("/verification")
 async def verify_user(user_verification: UserVerification, service: IUserService = Depends(get_user_service)):
