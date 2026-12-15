@@ -12,9 +12,9 @@ from database.models import User as DBUser
 from database.models import UserIdentity as DBUserIdentity
 from domain.interfaces.repositories.i_user_repository import IUserRepository
 from domain.models.user import UserRelationSummary, User, UserProfile, UserVerificationResult
-from domain.models.userPassword import UserPassword
-from domain.models.userSignup import UserSignup
-from domain.models.userVerification import UserVerification
+from domain.models.user_password import UserPassword
+from domain.models.user_signup import UserSignup
+from domain.models.user_verification import UserVerification
 from database.models import Follower as DBFollower
 
 from domain.mappers.user_verification_mapper import to_user_verification_result

@@ -10,8 +10,8 @@ import service.recommendation_service as reco
 from api.auth.verify_auth_token import get_adult_content
 from api.recommendationRouter import get_current_user, get_recommendation_service, recommendation_router
 from domain.models.emotion import Emotion
-from domain.models.movieRecommendation import MovieRecommendation
-from domain.models.movieReview import MovieReview
+from domain.models.movie_recommendation import MovieRecommendation
+from domain.models.movie_review import MovieReview
 
 USER_ID = "11111111-1111-1111-1111-111111111111"
 ACTION, COMEDIE, HORREUR, DRAME = 28, 35, 27, 18

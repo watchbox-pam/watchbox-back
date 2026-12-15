@@ -17,8 +17,8 @@ from database.models import (
     t_movie_movie_genre,
 )
 from domain.interfaces.repositories.i_recommendation_repository import IRecommendationRepository
-from domain.models.movieRecommendation import MovieRecommendation
-from domain.models.movieReview import MovieReview
+from domain.models.movie_recommendation import MovieRecommendation
+from domain.models.movie_review import MovieReview
 
 ACTOR_CREDIT_TYPE = 1
 CREW_CREDIT_TYPE = 2

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from typing import List
 from datetime import date
 from domain.models.event import Event, EventCreate
-from domain.models.filmFestivals import FilmFestival
+from domain.models.film_festivals import FilmFestival
 from service.calendar_service import CalendarService
 from repository.event_repository import EventRepository
 from repository.film_festival_repository import FilmFestivalRepository

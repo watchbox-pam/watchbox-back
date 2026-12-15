@@ -5,7 +5,7 @@ from domain.interfaces.services.i_swipe_service import ISwipeService
 from domain.models.swipe import SwipeRequest
 from repository.swipe_repository import SwipeRepository
 from repository.review_repository import ReviewRepository
-from repository.recommentation_repository import RecommendationRepository
+from repository.recommendation_repository import RecommendationRepository
 from repository.playlist_repository import PlaylistRepository
 from service.swipe_service import SwipeService
 from service.training_service import TrainingService

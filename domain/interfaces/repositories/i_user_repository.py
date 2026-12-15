@@ -1,9 +1,9 @@
 from typing import Protocol, Optional
 
-from domain.models.userPassword import UserPassword
-from domain.models.userSignup import UserSignup
+from domain.models.user_password import UserPassword
+from domain.models.user_signup import UserSignup
 from domain.models.user import User, UserRelationSummary, UserProfile, UserVerificationResult
-from domain.models.userVerification import UserVerification
+from domain.models.user_verification import UserVerification
 
 
 class IUserRepository(Protocol):

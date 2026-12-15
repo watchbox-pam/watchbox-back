@@ -13,13 +13,13 @@ from api.auth.verify_auth_token import create_jwt_token
 from domain.interfaces.repositories.i_playlist_repository import IPlaylistRepository
 from domain.interfaces.repositories.i_user_repository import IUserRepository
 from domain.interfaces.services.i_user_service import IUserService
-from domain.models.authErrors import AccountConflictError, InvalidRegistrationTokenError
-from domain.models.googleRegistration import GoogleRegistration
+from domain.models.auth_errors import AccountConflictError, InvalidRegistrationTokenError
+from domain.models.google_registration import GoogleRegistration
 from domain.models.user import User, UserProfile, UserVerificationResult
-from domain.models.userLogin import UserLogin
-from domain.models.userPassword import UserPassword
-from domain.models.userSignup import UserSignup
-from domain.models.userVerification import UserVerification
+from domain.models.user_login import UserLogin
+from domain.models.user_password import UserPassword
+from domain.models.user_signup import UserSignup
+from domain.models.user_verification import UserVerification
 from utils.apple_auth import (
     exchange_authorization_code,
     is_apple_email_verified,

@@ -5,7 +5,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 import utils.apple_auth as apple_auth
-from domain.models.authErrors import ExternalAuthUnavailableError, InvalidExternalTokenError
+from domain.models.auth_errors import ExternalAuthUnavailableError, InvalidExternalTokenError
 
 BUNDLE_ID = "com.watchbox.watchbox"
 RAW_NONCE = "nonce-brut-genere-par-l-app"

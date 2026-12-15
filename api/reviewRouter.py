@@ -16,7 +16,7 @@ from repository.review_repository import ReviewRepository
 from service.review_service import ReviewService
 from service.training_service import TrainingService
 from domain.interfaces.repositories.i_recommendation_repository import IRecommendationRepository
-from repository.recommentation_repository import RecommendationRepository
+from repository.recommendation_repository import RecommendationRepository
 
 review_router = APIRouter(prefix="/reviews", tags=["Reviews"])
 

@@ -8,7 +8,7 @@ import jwt
 import requests
 from dotenv import load_dotenv
 
-from domain.models.authErrors import ExternalAuthUnavailableError, InvalidExternalTokenError
+from domain.models.auth_errors import ExternalAuthUnavailableError, InvalidExternalTokenError
 
 load_dotenv()
 

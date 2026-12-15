@@ -6,7 +6,7 @@ import pytest
 import repository.admin_user_repository as admin_user_repository_module
 import repository.user_repository as user_repository_module
 from database.models import Country as DBCountry
-from domain.models.userSignup import UserSignup
+from domain.models.user_signup import UserSignup
 from repository.admin_user_repository import AdminUserRepository
 from repository.user_repository import UserRepository
 

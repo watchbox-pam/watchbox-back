@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from api.auth.verify_auth_token import check_jwt_token, get_adult_content
 from domain.interfaces.services.i_onboarding_movie_service import IOnboardingMovieService
 from domain.interfaces.services.i_user_provider_service import IUserProviderService
-from domain.models.providerErrors import InvalidProviderError, ProviderCatalogUnavailableError
+from domain.models.provider_errors import InvalidProviderError, ProviderCatalogUnavailableError
 from repository.onboarding_movie_repository import OnboardingMovieRepository
 from repository.provider_repository import ProviderRepository
 from repository.user_provider_repository import UserProviderRepository

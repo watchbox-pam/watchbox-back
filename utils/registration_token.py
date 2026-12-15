@@ -8,7 +8,7 @@ import jwt
 from cryptography.fernet import Fernet, InvalidToken
 from dotenv import load_dotenv
 
-from domain.models.authErrors import InvalidRegistrationTokenError
+from domain.models.auth_errors import InvalidRegistrationTokenError
 
 load_dotenv()
 

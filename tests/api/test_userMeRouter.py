@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from api.auth.verify_auth_token import check_jwt_token
 from api.userMeRouter import get_user_provider_service, user_me_router
-from domain.models.providerErrors import InvalidProviderError, ProviderCatalogUnavailableError
+from domain.models.provider_errors import InvalidProviderError, ProviderCatalogUnavailableError
 
 USER_ID = "11111111-1111-1111-1111-111111111111"
 

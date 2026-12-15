@@ -1,8 +1,8 @@
 from datetime import date
 from typing import Dict, Protocol, List, Set
 
-from domain.models.movieRecommendation import MovieRecommendation
-from domain.models.movieReview import MovieReview
+from domain.models.movie_recommendation import MovieRecommendation
+from domain.models.movie_review import MovieReview
 
 
 class IRecommendationRepository(Protocol):
