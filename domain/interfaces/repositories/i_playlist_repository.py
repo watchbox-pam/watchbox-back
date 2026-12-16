@@ -47,5 +47,5 @@ class IPlaylistRepository(Protocol):
     def remove_media_from_playlist(self, playlist_id: str, media_id: int, media_type: str = "movie") -> bool:
         ...
 
-    def add_file_to_watchlist(self, user_id: str, file: UploadFile, import_id: str) -> bool:
+    def add_file_to_historique(self, user_id: str, file: UploadFile, import_id: str) -> bool:
         ...
