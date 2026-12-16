@@ -33,5 +33,5 @@ class IPlaylistService(Protocol):
     def get_movie_runtime_by_playlist_title(self, playlist_id: str) -> dict:
         ...
 
-    def add_file_to_watchlist(self, user_id: str, file: UploadFile, import_id: str) -> bool:
+    def add_file_to_historique(self, user_id: str, file: UploadFile, import_id: str) -> bool:
         ...

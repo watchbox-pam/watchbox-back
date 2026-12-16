@@ -117,7 +117,7 @@ async def get_playlist_runtime(
         raise HTTPException(status_code=500, detail=f"Erreur serveur : {str(e)}")
     
 @playlist_router.post("/import/{import_id}", response_model=bool)
-async def add_file_to_watchlist(
+async def add_file_to_historique(
     import_id: ImportProvider,
     service: IPlaylistService = Depends(get_playlist_service),
     user_id: str = Depends(check_jwt_token),
@@ -126,7 +126,7 @@ async def add_file_to_watchlist(
     """
     Add imported file to the playlist
     """
-    success = service.add_file_to_watchlist(user_id, file, import_id.value)
+    success = service.add_file_to_historique(user_id, file, import_id.value)
     if not success:
         raise HTTPException(status_code=400, detail="Erreur lors de l'ajout du média à la playlist")
     return success

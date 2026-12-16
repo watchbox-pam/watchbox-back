@@ -390,7 +390,7 @@ class PlaylistRepository(IPlaylistRepository):
 
         return success
 
-    def add_file_to_watchlist(self, user_id, file, import_id) -> bool:
+    def add_file_to_historique(self, user_id, file, import_id) -> bool:
         try:
             MAX_ROWS = 5_000
             movie_names = []
@@ -449,11 +449,11 @@ class PlaylistRepository(IPlaylistRepository):
 
                 playlist = session.query(DBPlaylist).filter(
                     DBPlaylist.user_id == user_id,
-                    DBPlaylist.title == "Watchlist",
+                    DBPlaylist.title == "Historique",
                 ).first()
 
                 if not playlist:
-                    raise HTTPException(status_code=400, detail="Watchlist playlist not found for the current user.")
+                    raise HTTPException(status_code=400, detail="Historique playlist not found for the current user.")
 
                 # One query: exact, case-insensitive match on title or original title
                 movie_ids = [
@@ -488,5 +488,5 @@ class PlaylistRepository(IPlaylistRepository):
         except HTTPException:
             raise
         except Exception:
-            logger.exception("Erreur lors de l'import du fichier dans la watchlist.")
+            logger.exception("Erreur lors de l'import du fichier dans la Historique.")
             return False
