@@ -146,7 +146,7 @@ class PlaylistService(IPlaylistService):
         try:
             success = self.repository.add_file_to_historique(user_id, file, import_id)
             if not success:
-                raise HTTPException(status_code=400, detail="Impossible d'ajouter le fichier à la watchlist.")
+                raise HTTPException(status_code=400, detail="Impossible d'ajouter le fichier à la historique.")
             return success
         except HTTPException:
             raise
