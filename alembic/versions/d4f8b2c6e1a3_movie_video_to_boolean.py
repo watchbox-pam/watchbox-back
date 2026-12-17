@@ -26,8 +26,8 @@ def upgrade() -> None:
         ALTER TABLE movie
         ALTER COLUMN video TYPE BOOLEAN
         USING CASE
-            WHEN lower(trim(video)) IN ('true', 't', '1', 'yes', 'y') THEN TRUE
-            WHEN lower(trim(video)) IN ('false', 'f', '0', 'no', 'n') THEN FALSE
+            WHEN lower(trim(video::text)) IN ('true', 't', '1', 'yes', 'y') THEN TRUE
+            WHEN lower(trim(video::text)) IN ('false', 'f', '0', 'no', 'n') THEN FALSE
             ELSE NULL
         END
         """
