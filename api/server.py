@@ -17,6 +17,7 @@ from api.movieRouter import movie_router
 from api.tvRouter import tv_router
 from api.providerRouter import provider_router
 from api.recommendationRouter import recommendation_router
+from api.chatRouter import chat_router
 from api.userRouter import user_router
 from api.userMeRouter import user_me_router
 from api.playlistRouter import playlist_router
@@ -80,6 +81,7 @@ def initServer(app: FastAPI) -> AppType:
     app.include_router(movie_router, dependencies=[Depends(check_jwt_token)])
     app.include_router(tv_router, dependencies=[Depends(check_jwt_token)])
     app.include_router(recommendation_router, dependencies=[Depends(check_jwt_token)])
+    app.include_router(chat_router)
     app.include_router(user_router)
     app.include_router(user_me_router)
     app.include_router(admin_router)
