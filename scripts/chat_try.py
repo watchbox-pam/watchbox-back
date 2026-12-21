@@ -21,9 +21,11 @@ load_dotenv()
 from sqlalchemy import text  # noqa: E402
 
 from database.db import engine  # noqa: E402
+from repository.chat_repository import ChatRepository  # noqa: E402
 from repository.recommendation_repository import RecommendationRepository  # noqa: E402
 from repository.taste_profile_repository import TasteProfileRepository  # noqa: E402
 from service.chat_criteria_service import ChatCriteriaService  # noqa: E402
+from service.chat_recommendation_service import ChatRecommendationService  # noqa: E402
 from service.taste_profile_service import TasteProfileService  # noqa: E402
 from utils.llm_client import LlmClient, LlmError  # noqa: E402
 
@@ -72,16 +74,22 @@ def main():
     print(json.dumps(asdict(profile), ensure_ascii=False, indent=2))
 
     llm = LlmClient.from_env()
-    service = ChatCriteriaService(llm)
+    taste_repo, reco_repo = TasteProfileRepository(), RecommendationRepository()
+    service = ChatRecommendationService(ChatCriteriaService(llm), TasteProfileService(taste_repo, reco_repo),
+                                        taste_repo, ChatRepository(), reco_repo)
     for message in messages:
         print(f"\n=== « {message} »")
         try:
-            criteria = service.extract(message)
+            response = service.recommend(str(user.id), message)
         except LlmError as error:
             print(f"ERREUR LLM : {error}")
             continue
-        print(f"{llm.model} — {llm.last_duration_ms} ms")
-        print(json.dumps(criteria.model_dump(mode="json"), ensure_ascii=False))
+        print(f"{llm.model} — LLM {llm.last_duration_ms} ms — total {response.duration_ms} ms")
+        print("Critères :", json.dumps(response.criteria.model_dump(mode="json", exclude_defaults=True), ensure_ascii=False))
+        print("Réponse  :", response.reply)
+        for m in response.movies:
+            infos = ", ".join(str(x) for x in (m.release_year, f"{m.runtime} min" if m.runtime else None) if x)
+            print(f"  - {m.title} ({infos})" + (f" — {' / '.join(m.reasons)}" if m.reasons else ""))
 
 
 if __name__ == "__main__":

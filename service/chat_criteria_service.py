@@ -162,6 +162,9 @@ def sanitize(raw: dict, current_year: int, request_text: str = "") -> ChatCriter
     if not found:
         runtime = data.get("max_runtime") if _has(RUNTIME_CUES, text) else None
     data["max_runtime"] = runtime if isinstance(runtime, int) and MIN_RUNTIME <= runtime <= MAX_RUNTIME else None
+    data["shorter"] = _has(r"plus court|moins long", text)
+    if data["shorter"]:
+        data["max_runtime"] = None   # calculé à l'étape 2 à partir de la durée du film cité
 
     data["genres"] = [g for g in dict.fromkeys(data.get("genres") or [])
                       if g in GENRE_IDS and _has(GENRE_CUES[g], text)][:3]

@@ -48,6 +48,7 @@ class ChatCriteria(BaseModel):
     themes: List[str] = Field(default_factory=list)       # thèmes cités, en mots-clés anglais TMDB (« cheerleader »), 4 max
     on_my_platforms: bool = False
     novelty: Novelty = "equilibre"
+    shorter: bool = False   # « plus court » que le film cité : calculé par règle, pas par le LLM
 
     @property
     def genre_ids(self) -> List[int]:
@@ -91,3 +92,20 @@ class ChatMessage(BaseModel):
 class ChatCriteriaRequest(BaseModel):
     message: str = Field(min_length=1, max_length=500)
     history: List[ChatMessage] = Field(default_factory=list, max_length=6)
+
+
+class ChatMovie(BaseModel):
+    id: int
+    title: str
+    poster_path: Optional[str] = None
+    release_year: Optional[int] = None
+    runtime: Optional[int] = None
+    reasons: List[str] = Field(default_factory=list)
+
+
+class ChatRecommendationResponse(BaseModel):
+    reply: str
+    movies: List[ChatMovie] = Field(default_factory=list)
+    criteria: ChatCriteria
+    relaxed: List[str] = Field(default_factory=list)   # critères assouplis faute de résultats
+    duration_ms: Optional[int] = None

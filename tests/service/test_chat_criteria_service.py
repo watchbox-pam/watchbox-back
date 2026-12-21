@@ -43,11 +43,11 @@ def test_values_invented_by_the_model_are_reset():
     assert criteria.on_my_platforms is False and criteria.novelty == "surprise"
 
 
-def test_similar_title_and_relative_runtime_are_kept():
-    criteria = sanitize({**BASE, "genres": ["science-fiction"], "similar_to": ["Interstellar", "Inception"],
-                         "max_runtime": 90}, YEAR, "comme Interstellar mais plus court")
+def test_similar_title_is_kept_and_invented_one_dropped():
+    criteria = sanitize({**BASE, "genres": ["science-fiction"], "similar_to": ["Interstellar", "Inception"]},
+                        YEAR, "comme Interstellar mais plus court")
     assert criteria.similar_to == ["Interstellar"]      # Inception n'a pas été cité
-    assert criteria.max_runtime == 90 and criteria.genres == []
+    assert criteria.genres == []
 
 
 def test_explicit_genre_is_kept():
@@ -119,3 +119,9 @@ def test_short_length_is_not_a_soft_intensity():
                         YEAR, "une histoire de voyage dans le temps pas trop longue")
     assert criteria.intensity == "normale"
     assert criteria.themes == ["time travel", "time loop"]
+
+
+def test_shorter_is_detected_by_rule():
+    criteria = sanitize({**BASE, "similar_to": ["Interstellar"], "max_runtime": 90}, YEAR,
+                        "comme Interstellar mais plus court")
+    assert criteria.shorter is True and criteria.max_runtime is None
