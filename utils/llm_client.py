@@ -23,6 +23,10 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return value.strip().lower() in ("1", "true", "yes", "on")
 
 
+REASONING_TOKEN_MARGIN = 1000
+MAX_RETRY_AFTER = 8.0   # au-delà, on abandonne : le chat revient au classement sans LLM
+
+
 class LlmClient:
     def __init__(
         self,
@@ -32,14 +36,18 @@ class LlmClient:
         timeout: float = 30.0,
         enabled: bool = True,
         transport: Optional[httpx.BaseTransport] = None,
+        reasoning_effort: Optional[str] = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
         self.enabled = enabled
+        # Modèles qui « réfléchissent » (ex. gpt-oss sur Groq) : effort de réflexion + marge de tokens
+        self.reasoning_effort = reasoning_effort
         self._transport = transport  # injecté par les tests (httpx.MockTransport)
         self.last_duration_ms: Optional[int] = None
+        self.rate_limit_delay = 1.2  # 429 (offre gratuite Mistral : 1 requête/s) -> courte pause avant de réessayer
 
     @classmethod
     def from_env(cls) -> "LlmClient":
@@ -49,7 +57,16 @@ class LlmClient:
             api_key=os.getenv("LLM_API_KEY") or None,
             timeout=float(os.getenv("LLM_TIMEOUT_SECONDS", "30")),
             enabled=_env_bool("LLM_ENABLED", False),
+            reasoning_effort=os.getenv("LLM_REASONING_EFFORT") or None,
         )
+
+    def _retry_delay(self, response: httpx.Response) -> float:
+        """Délai demandé par le fournisseur (Retry-After), borné ; sinon le délai par défaut."""
+        try:
+            wanted = float(response.headers.get("retry-after", ""))
+        except ValueError:
+            return self.rate_limit_delay
+        return min(max(wanted, self.rate_limit_delay), MAX_RETRY_AFTER)
 
     def chat_json(
         self,
@@ -79,6 +96,9 @@ class LlmClient:
                 "json_schema": {"name": schema_name, "schema": schema, "strict": True},
             },
         }
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
+            payload["max_tokens"] = max_tokens + REASONING_TOKEN_MARGIN   # la réflexion compte dans les tokens
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -98,4 +118,6 @@ class LlmClient:
                 return result
             except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as error:
                 last_error = error
+                if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429:
+                    time.sleep(self._retry_delay(error.response))
         raise LlmError(f"Réponse du LLM inexploitable : {last_error}") from last_error

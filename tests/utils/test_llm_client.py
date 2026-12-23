@@ -71,3 +71,40 @@ def test_from_env(monkeypatch):
     client = LlmClient.from_env()
     assert client.enabled and client.base_url == "http://localhost:11434/v1"
     assert client.model == "ministral-3:3b" and client.api_key is None
+
+
+def test_rate_limited_then_ok_retries_after_pause():
+    import httpx
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, json={"message": "rate limit"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    client = LlmClient("http://llm/v1", "m", transport=httpx.MockTransport(handler))
+    client.rate_limit_delay = 0
+    assert client.chat_json("s", "u", {"type": "object"}) == {"ok": True}
+    assert len(calls) == 2
+
+
+def test_reasoning_effort_is_sent_with_token_margin():
+    import httpx
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    client = LlmClient("http://llm/v1", "m", transport=httpx.MockTransport(handler), reasoning_effort="low")
+    client.chat_json("s", "u", {"type": "object"}, max_tokens=160)
+    assert sent[0]["reasoning_effort"] == "low" and sent[0]["max_tokens"] == 1160
+
+
+def test_retry_after_header_is_bounded():
+    import httpx
+    client = LlmClient("http://llm/v1", "m")
+    assert client._retry_delay(httpx.Response(429, headers={"retry-after": "3"})) == 3
+    assert client._retry_delay(httpx.Response(429, headers={"retry-after": "60"})) == 8
+    assert client._retry_delay(httpx.Response(429)) == client.rate_limit_delay

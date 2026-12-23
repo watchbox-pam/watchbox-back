@@ -49,6 +49,12 @@ class ChatCriteria(BaseModel):
     on_my_platforms: bool = False
     novelty: Novelty = "equilibre"
     shorter: bool = False   # « plus court » que le film cité : calculé par règle, pas par le LLM
+    original_language: Optional[str] = None   # « un film français » -> "fr" (règle fixe, pas le LLM)
+    recent: bool = False                      # « récent », « nouveauté » : époque élargie si trop peu de films
+    exclude_language: Optional[str] = None    # « hors de France », « pas français » -> exclut "fr"
+    no_animation: bool = False                # « pas un dessin animé », « un vrai film » (règle fixe)
+    in_cinema: bool = False                   # « au cinéma » : pas de filtre de disponibilité en streaming
+    popular: bool = False                     # « les plus connus », « cultes » : la popularité passe en premier
 
     @property
     def genre_ids(self) -> List[int]:
@@ -108,4 +114,5 @@ class ChatRecommendationResponse(BaseModel):
     movies: List[ChatMovie] = Field(default_factory=list)
     criteria: ChatCriteria
     relaxed: List[str] = Field(default_factory=list)   # critères assouplis faute de résultats
+    reranked: bool = False   # les 5 films ont été choisis par le LLM parmi la présélection (étape ② bis)
     duration_ms: Optional[int] = None

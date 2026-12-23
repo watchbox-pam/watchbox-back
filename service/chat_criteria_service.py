@@ -44,9 +44,48 @@ SOFT_CUES = r"pas trop|leger|legere|doux|douce|tranquille|soft|gentil|un peu|pas
 STRONG_CUES = r"\btres\b|intense|flippant|terrifiant|extreme|hardcore|a fond|glacant|choc"
 SURPRISE_CUES = r"surpren|original|inattendu|ne connais pas|pas connu|decouvr|pepite|meconnu|insolite|different"
 FAMILIAR_CUES = r"comme d.habitude|dans mes gouts|valeur sure|habituel|que j.aime|mon style"
-FILM_CUES = r"film|serie|cinema|regarder|mater|\bvoir\b|recommand|propos|conseil|soiree|acteur|actrice|realisat|saga|anime"
+# Un message qui précise le précédent (« plutôt récent », « et avec Brad Pitt ») garde le contexte ;
+# toute autre phrase est une nouvelle demande et repart de zéro
+REFINEMENT_START = (r"^(et|plutot|mais|plus|moins|avec|sans|un autre|une autre|d.autres|encore|pareil|"
+                    r"autre chose|non|pas|version|celui|celle|ceux|un peu|que|seulement|juste|ok|oui)\b")
+FILM_CUES = r"cinema|film|serie|cinema|regarder|mater|\bvoir\b|recommand|propos|conseil|soiree|acteur|actrice|realisat|saga|anime"
 YEAR_CUES = r"\d{4}|annees?|recent|nouveaute|ancien|vieux|classique|epoque"
 RUNTIME_CUES = r"court|long|\d+ ?h|\d+ ?min|duree|rapide"
+# Émotions reconnues par règle fixe, si le modèle n'en a pas renvoyé (premier indice trouvé)
+EMOTION_CUES = [
+    ("romantisme", r"amour|romanti|romance|love|coup de foudre|histoire d.amour"),
+    ("melancolie", r"pleur|triste|emouvant|emotion|larme|mouchoir|bouleversant"),
+    ("rire", r"drole|rire|marrant|comique|humour|rigol|feel.?good|bonne humeur"),
+    ("frisson", r"peur|flipp|frisson|angoiss|effrayant|terrifi|suspense"),
+    ("adrenaline", r"adrenaline|action|baston|explosion|course.poursuite"),
+    ("emerveillement", r"merveill|magique|feerique|epoustouflant|grand spectacle"),
+    ("reflexion", r"reflechir|reflexion|philosoph|intelligent|qui fait penser"),
+    ("nostalgie", r"nostalg|enfance|souvenir|madeleine"),
+]
+
+IN_CINEMA_CUES = r"au cinema|en salle|au cine\b|sortie.? (au )?cinema|a l.affiche"
+POPULAR_CUES = r"plus connus?|populaires?|cultes?|incontournables?|tout le monde (a|connait)|les plus vus|gros succes|blockbuster"
+
+# Refus explicite de l'animation
+NO_ANIMATION_CUES = (r"pas (de |un |d.)?(dessin.? anime|animation|anime)|sans (dessin.? anime|animation)|"
+                     r"(vrai|vrais) (film|acteur)|prise.? de vue.? reelle|avec des acteurs|live.?action|film reel")
+
+# Origine du film -> langue originale (ISO 639-1, comme TMDB)
+LANGUAGE_CUES = [
+    ("fr", r"francais|franco|frenchy|\bfr\b"),
+    ("en", r"americain|anglais|britannique|hollywood"),
+    ("ja", r"japonais|japon\b"),
+    ("ko", r"coreen|coree\b"),
+    ("es", r"espagnol|mexicain|argentin"),
+    ("it", r"italien"),
+    ("de", r"allemand"),
+    ("hi", r"indien|bollywood"),
+    ("zh", r"chinois|hong.?kong"),
+]
+
+# Négations : « hors de France », « pas un film français », « étranger »
+NOT_FRENCH_CUES = r"hors (de )?france|pas (un film |de film )?francais|non francais|etranger|a l.etranger|pas en france"
+
 GENRE_CUES = {
     "action": r"action",
     "aventure": r"aventure",
@@ -55,9 +94,10 @@ GENRE_CUES = {
     "crime": r"crime|policier|polar|mafia|gangster|braquage",
     "documentaire": r"documentaire|docu",
     "drame": r"drame|dramatique",
-    "familial": r"famille|familial|enfant|kids",
+    # « en famille » = film familial ; « un film SUR la famille » = un thème, pas des films pour enfants
+    "familial": r"en famille|pour (toute )?la famille|familial|enfant|kids|gamin|petits",
     "fantastique": r"fantastique|fantasy",
-    "histoire": r"historique|histoire vraie|\bhistoire\b",
+    "histoire": r"historique|film d.epoque",
     "horreur": r"horreur|epouvante|gore|slasher",
     "musique": r"musical|musique",
     "mystere": r"mystere|enquete|whodunit",
@@ -92,6 +132,10 @@ def _mentioned(value: str, text: str) -> bool:
     """« Martin Scorsese » est accepté si « scorsese » figure dans la demande."""
     words = [w for w in re.split(r"[\s\-:']+", normalize(value)) if len(w) >= 3]
     return bool(words) and any(w in text for w in words)
+
+
+def is_refinement(message: str) -> bool:
+    return re.search(REFINEMENT_START, normalize(message.strip())) is not None
 
 
 def glossary_themes(text: str) -> List[str]:
@@ -155,6 +199,8 @@ def sanitize(raw: dict, current_year: int, request_text: str = "") -> ChatCriter
         return value if isinstance(value, int) and MIN_YEAR <= value <= current_year + 1 else None
 
     data["year_min"], data["year_max"] = year(year_min), year(year_max)
+    data["recent"] = bool(data["year_min"] and not data["year_max"] and _has(r"recent|nouveaute|nouveau film|sorti(e|es|s)? recemment", text)
+                          and not re.search(r"\d{4}", text))
     if data["year_min"] and data["year_max"] and data["year_min"] > data["year_max"]:
         data["year_min"], data["year_max"] = data["year_max"], data["year_min"]
 
@@ -166,8 +212,13 @@ def sanitize(raw: dict, current_year: int, request_text: str = "") -> ChatCriter
     if data["shorter"]:
         data["max_runtime"] = None   # calculé à l'étape 2 à partir de la durée du film cité
 
-    data["genres"] = [g for g in dict.fromkeys(data.get("genres") or [])
-                      if g in GENRE_IDS and _has(GENRE_CUES[g], text)][:3]
+    # Genres : ceux du modèle confirmés par la phrase, plus ceux écrits explicitement qu'il aurait oubliés
+    model_genres = [g for g in data.get("genres") or [] if g in GENRE_IDS and _has(GENRE_CUES[g], text)]
+    cue_genres = [g for g, pattern in GENRE_CUES.items() if _has(pattern, text)]
+    if _has(NO_ANIMATION_CUES, text):
+        model_genres = [g for g in model_genres if g != "animation"]
+        cue_genres = [g for g in cue_genres if g != "animation"]
+    data["genres"] = list(dict.fromkeys(model_genres + cue_genres))[:3]
     data["people"] = [p for p in _clean_strings(data.get("people") or []) if _mentioned(p, text)]
     data["similar_to"] = [t for t in _clean_strings(data.get("similar_to") or []) if _mentioned(t, text)]
     # Thèmes : le glossaire (fiable) prime ; sinon les traductions du LLM, en mots-clés courts
@@ -176,6 +227,16 @@ def sanitize(raw: dict, current_year: int, request_text: str = "") -> ChatCriter
     llm_themes = [" ".join(normalize(t).replace("_", " ").split()) for t in data.get("themes") or []]
     data["themes"] = glossary or [t for t in _clean_strings(llm_themes) if t and len(t.split()) <= 3]
     data["on_my_platforms"] = bool(data.get("on_my_platforms")) and _has(PLATFORM_CUES, text)
+
+    data["no_animation"] = _has(NO_ANIMATION_CUES, text)
+    data["in_cinema"] = _has(IN_CINEMA_CUES, text)
+    data["popular"] = _has(POPULAR_CUES, text)
+    data["exclude_language"] = "fr" if _has(NOT_FRENCH_CUES, text) else None
+    language_text = re.sub(NOT_FRENCH_CUES, " ", text)   # « hors de France » ne doit pas donner « français »
+    data["original_language"] = next((code for code, pattern in LANGUAGE_CUES if _has(pattern, language_text)), None)
+
+    if not data.get("emotion"):
+        data["emotion"] = next((emotion for emotion, pattern in EMOTION_CUES if _has(pattern, text)), None)
 
     # « pas trop long » parle de durée, pas d'intensité
     mood_text = re.sub(r"pas trop (long|longue|longs|longues)\b", " ", text)
@@ -187,7 +248,9 @@ def sanitize(raw: dict, current_year: int, request_text: str = "") -> ChatCriter
     data["novelty"] = "surprise" if surprise else "familier" if familiar else "equilibre"
 
     # Hors sujet seulement si rien dans la demande ne parle de cinéma
-    about_film = bool(_has(FILM_CUES, text) or data["people"] or data["similar_to"] or data["genres"])
+    about_film = bool(_has(FILM_CUES, text) or data["people"] or data["original_language"] or data["similar_to"] or data["genres"]
+                      or glossary or data["year_min"] or data["year_max"] or data["max_runtime"]
+                      or any(_has(pattern, text) for _, pattern in EMOTION_CUES))
     data["themes"] = data["themes"] if about_film or not data.get("off_topic") else []
     data["off_topic"] = bool(data.get("off_topic")) and not about_film
 
@@ -212,6 +275,8 @@ class ChatCriteriaService(IChatCriteriaService):
 
     def extract(self, message: str, history: List[ChatMessage] | None = None) -> ChatCriteria:
         previous = [m.content for m in (history or []) if m.role == "user"][-MAX_HISTORY:]
+        if not is_refinement(message):
+            previous = []   # nouvelle demande : le contexte précédent ne doit pas déteindre
         context = ""
         if previous:
             context = "Messages précédents de l'utilisateur :\n" + "\n".join(f"- {c}" for c in previous) + "\n\n"

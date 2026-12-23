@@ -11,6 +11,7 @@ from repository.taste_profile_repository import TasteProfileRepository
 from service.chat_criteria_service import ChatCriteriaService
 from service.chat_quota import ChatQuota, chat_quota
 from service.chat_recommendation_service import ChatRecommendationService
+from service.chat_rerank_service import ChatRerankService
 from service.taste_profile_service import TasteProfileService
 from utils.llm_client import LlmClient, LlmError
 
@@ -35,6 +36,7 @@ def get_chat_recommendation_service(llm: LlmClient = Depends(get_llm_client)) ->
         taste_repository,
         ChatRepository(),
         recommendation_repository,
+        rerank_service=ChatRerankService.from_env(llm),
     )
 
 

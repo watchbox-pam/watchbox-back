@@ -6,6 +6,7 @@ from database.db import SessionLocal
 from database.models import (
     Credit as DBCredit,
     Keyword as DBKeyword,
+    MediaKeyword as DBMediaKeyword,
     MediaMediaProvider as DBMediaMediaProvider,
     Movie as DBMovie,
     Person as DBPerson,
@@ -14,6 +15,7 @@ from database.models import (
 from domain.interfaces.repositories.i_chat_repository import IChatRepository
 
 COUNTRY = "FR"   # même pays que l'onboarding
+FUZZY_KEYWORDS = 3   # mots-clés approchés retenus par thème introuvable tel quel
 
 
 class ChatRepository(IChatRepository):
@@ -64,14 +66,31 @@ class ChatRepository(IChatRepository):
         return result
 
     def resolve_keywords(self, names: List[str]) -> Dict[str, int]:
+        """Mots-clés exacts ; à défaut, ceux qui contiennent le terme (les plus fréquents d'abord)."""
         if not names:
             return {}
+        result: Dict[str, int] = {}
         with SessionLocal() as session:
-            rows = session.execute(
+            exact = dict(session.execute(
                 select(func.lower(DBKeyword.name), DBKeyword.id)
                 .where(func.lower(DBKeyword.name).in_([n.lower() for n in names]))
-            ).all()
-        return {name: keyword_id for name, keyword_id in rows}
+            ).all())
+            result.update(exact)
+            for name in names:
+                if name.lower() in exact or len(name) < 4:
+                    continue
+                usage = func.count(DBMediaKeyword.movie_id)
+                rows = session.execute(
+                    select(DBKeyword.name, DBKeyword.id)
+                    .join(DBMediaKeyword, DBMediaKeyword.keyword_id == DBKeyword.id)
+                    .where(DBKeyword.name.ilike(f"%{name}%"))
+                    .group_by(DBKeyword.id, DBKeyword.name)
+                    .order_by(usage.desc())
+                    .limit(FUZZY_KEYWORDS)
+                ).all()
+                for keyword_name, keyword_id in rows:
+                    result[keyword_name.lower()] = keyword_id
+        return result
 
     def get_runtimes(self, movie_ids: List[int]) -> Dict[int, int]:
         if not movie_ids:
@@ -81,6 +100,28 @@ class ChatRepository(IChatRepository):
                 select(DBMovie.id, DBMovie.runtime)
                 .where(DBMovie.id.in_(movie_ids), DBMovie.runtime.is_not(None), DBMovie.runtime > 0)
             ).all())
+
+    def get_overviews(self, movie_ids: List[int]) -> Dict[int, str]:
+        if not movie_ids:
+            return {}
+        with SessionLocal() as session:
+            return dict(session.execute(
+                select(DBMovie.id, DBMovie.overview)
+                .where(DBMovie.id.in_(movie_ids), DBMovie.overview.is_not(None), DBMovie.overview != "")
+            ).all())
+
+    def get_original_languages(self) -> Dict[int, str]:
+        with SessionLocal() as session:
+            return dict(session.execute(
+                select(DBMovie.id, DBMovie.original_language).where(DBMovie.original_language.is_not(None))
+            ).all())
+
+    def get_streamable_movie_ids(self) -> Set[int]:
+        with SessionLocal() as session:
+            return set(session.execute(
+                select(DBMediaMediaProvider.movie_id).distinct()
+                .where(DBMediaMediaProvider.country == COUNTRY, DBMediaMediaProvider.movie_id.is_not(None))
+            ).scalars())
 
     def get_available_movie_ids(self, user_id: str) -> Tuple[bool, Set[int]]:
         with SessionLocal() as session:

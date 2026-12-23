@@ -1,8 +1,11 @@
 """Étape ② du chat : critères + profil de goûts -> 5 vrais films du catalogue, classés et expliqués.
 
-Le LLM n'intervient qu'à l'étape ① (extraction des critères). Ici tout est déterministe :
-les films viennent de la base, le classement combine l'algorithme existant (SVD/ALS),
-le profil de goûts et la demande, et l'explication est générée par des modèles de phrases.
+Le LLM intervient à l'étape ① (extraction des critères). Ici les films viennent de la base,
+le classement combine l'algorithme existant (SVD/ALS), le profil de goûts et la demande, et
+l'explication est générée par des modèles de phrases.
+
+Option (LLM_RERANK_ENABLED) : étape ② bis, le LLM choisit les 5 films parmi une présélection
+de 20 en lisant leurs résumés (voir chat_rerank_service). Sans réponse exploitable, on garde ce classement.
 """
 import math
 import re
@@ -20,6 +23,7 @@ from domain.models.chat import ChatCriteria, ChatMessage, ChatMovie, ChatRecomme
 from domain.models.emotion import EMOTION_GENRES, Emotion
 from domain.models.movie_recommendation import MovieRecommendation
 from domain.models.taste_profile import TasteProfile
+from service.chat_rerank_service import POOL_SIZE, ChatRerankService, RerankCandidate
 from service.ml_state import get_ml
 
 RESULT_COUNT = 5
@@ -30,8 +34,11 @@ HORROR, WAR, ACTION = 27, 10752, 28
 DOCUMENTARY, TV_MOVIE = 99, 10770
 EXCLUDED_BY_DEFAULT = {DOCUMENTARY, TV_MOVIE}   # proposés seulement si le genre est demandé
 ANCHOR_MIN_SIMILARITY = 3.0   # ex. même réalisateur, ou 2 mots-clés + 2 genres en commun avec le film cité
+RECENT_WIDEN_STEPS = (3, 7)   # « récent » sans assez de films : +3 ans, puis +7 ans (ex. depuis 2023 -> 2020 -> 2016)
 SHORTER_MARGIN = 15           # « plus court » = au moins 15 min de moins que le film cité
 MAX_SAME_REASON = 2           # une même raison de profil n'est répétée que sur 2 films
+ANIMATION = 16
+MAX_ANIMATION = 2             # sans demande explicite : au plus 2 films d'animation sur 5, pour varier
 
 # Poids du score final selon la nouveauté demandée : (goûts appris, affinité profil, demande, popularité)
 NOVELTY_WEIGHTS = {
@@ -39,6 +46,7 @@ NOVELTY_WEIGHTS = {
     "equilibre": (0.30, 0.15, 0.40, 0.15),
     "surprise": (0.20, 0.05, 0.45, 0.30),   # popularité inversée : on favorise les films moins connus
 }
+POPULAR_WEIGHTS = (0.15, 0.10, 0.25, 0.50)   # « les plus connus » : la popularité d'abord
 SIMILARITY = {"keyword": 1.0, "genre": 0.5, "actor": 2.0, "director": 4.0}
 
 OFF_TOPIC_REPLY = ("Je suis là pour t'aider à choisir un film. Dis-moi par exemple l'ambiance que tu cherches, "
@@ -65,6 +73,8 @@ GENRE_LABELS = {
 FEMININE_LABELS = {"Comédie", "Romance"}
 # Du plus spécifique au plus général : « Film musical » dit plus de choses que « Drame »
 GENRE_PRIORITY = [27, 16, 37, 10752, 878, 10402, 9648, 80, 53, 14, 10749, 35, 36, 12, 28, 10751, 99, 18]
+LANGUAGE_ADJECTIVES = {"fr": "français", "en": "en anglais", "ja": "japonais", "ko": "coréens", "es": "en espagnol",
+                       "it": "italiens", "de": "allemands", "hi": "indiens", "zh": "chinois"}
 EMOTION_PHRASES = {
     Emotion.FRISSON: {"douce": "qui font frissonner sans être trop effrayants", "normale": "qui donnent des frissons",
                       "forte": "vraiment flippants"},
@@ -116,9 +126,14 @@ class _Context:
     people: Dict[int, str] = field(default_factory=dict)          # personnes demandées : id -> nom
     anchors: List[MovieRecommendation] = field(default_factory=list)
     theme_ids: Set[int] = field(default_factory=set)
-    available: Optional[Set[int]] = None                           # None = pas de filtre plateformes
+    available: Optional[Set[int]] = None                           # films sur les plateformes de l'utilisateur
+    # Niveaux de disponibilité, du plus strict au plus large : [("mine", …), ("any", …)] ; vide = pas de filtre
+    availability: List[Tuple[str, Set[int]]] = field(default_factory=list)
+    availability_level: int = 0
     runtimes: Dict[int, int] = field(default_factory=dict)
     max_runtime: Optional[int] = None                              # durée max effective (demandée ou calculée)
+    year_min: Optional[int] = None                                 # année min effective (élargie pour « récent »)
+    languages: Dict[int, str] = field(default_factory=dict)        # langue originale, si demandée
     person_names: Dict[int, str] = field(default_factory=dict)    # noms des réalisateurs des films choisis
     notes: List[str] = field(default_factory=list)
     relaxed: List[str] = field(default_factory=list)
@@ -133,6 +148,7 @@ class ChatRecommendationService:
         chat_repository: IChatRepository,
         recommendation_repository: IRecommendationRepository,
         ml_provider: Callable = get_ml,
+        rerank_service: Optional[ChatRerankService] = None,
     ):
         self.criteria_service = criteria_service
         self.taste_service = taste_service
@@ -140,6 +156,7 @@ class ChatRecommendationService:
         self.chat_repository = chat_repository
         self.recommendation_repository = recommendation_repository
         self.ml_provider = ml_provider
+        self.rerank_service = rerank_service
 
     # ---------------------------------------------------------------- API
     def recommend(self, user_id: str, message: str, history: List[ChatMessage] | None = None,
@@ -157,7 +174,12 @@ class ChatRecommendationService:
         seen = self._seen_ids(user_id) | {a.id for a in ctx.anchors}
         candidates = self._filter(catalogue, ctx, seen)
         scores = self._score(user_id, candidates, ctx)
-        chosen = self._pick(candidates, scores, ctx)
+        llm_reasons: Dict[int, str] = {}
+        if self.rerank_service and self.rerank_service.enabled:
+            pool = self._pick(candidates, scores, ctx, count=POOL_SIZE)
+            chosen, llm_reasons = self._rerank(message, pool, ctx)
+        else:
+            chosen = self._pick(candidates, scores, ctx)
 
         runtimes = ctx.runtimes or self.chat_repository.get_runtimes([m.id for m in chosen])
         director_ids = list({p for m in chosen for p in _people(m, DIRECTOR_JOB_ID)})
@@ -165,13 +187,57 @@ class ChatRecommendationService:
         used: Dict[str, int] = {}
         movies = [
             ChatMovie(id=m.id, title=m.title, poster_path=m.poster_path, release_year=m.release_year,
-                      runtime=runtimes.get(m.id), reasons=self._reasons(m, ctx, scores.get(m.id), used))
+                      runtime=runtimes.get(m.id), reasons=self._final_reasons(m, ctx, scores.get(m.id), used, llm_reasons))
             for m in chosen
         ]
         return ChatRecommendationResponse(
             reply=self._reply(ctx, len(movies)), movies=movies, criteria=criteria, relaxed=ctx.relaxed,
-            duration_ms=int((time.perf_counter() - started) * 1000),
+            reranked=bool(llm_reasons), duration_ms=int((time.perf_counter() - started) * 1000),
         )
+
+    # ------------------------------------------------------- étape ② bis
+    def _rerank(self, message: str, pool: List[MovieRecommendation],
+                ctx: _Context) -> Tuple[List[MovieRecommendation], Dict[int, str]]:
+        """Le LLM choisit parmi la présélection ; sinon (ou en complément) l'ordre du back."""
+        fallback = self._limit_animation(pool, ctx)
+        overviews = self.chat_repository.get_overviews([m.id for m in pool])
+        candidates = [
+            RerankCandidate(m.id, m.title or "", m.release_year,
+                            [GENRE_LABELS[g] for g in GENRE_PRIORITY if g in m.genres][:3], overviews[m.id])
+            for m in pool if overviews.get(m.id)
+        ]
+        picked = self.rerank_service.rerank(message, candidates, RESULT_COUNT)
+        if not picked:
+            return fallback, {}
+        by_id = {m.id: m for m in pool}
+        chosen = [by_id[movie_id] for movie_id, _ in picked]
+        for m in fallback:   # le LLM en a rendu moins de 5 : on complète avec le classement du back
+            if len(chosen) == RESULT_COUNT:
+                break
+            if m not in chosen:
+                chosen.append(m)
+        return chosen, dict(picked)
+
+    @staticmethod
+    def _limit_animation(pool: List[MovieRecommendation], ctx: _Context) -> List[MovieRecommendation]:
+        """Les 5 premiers de la présélection, avec la même limite d'animation que _pick."""
+        if ANIMATION in ctx.criteria.genre_ids:
+            return pool[:RESULT_COUNT]
+        live = [m for m in pool if ANIMATION not in m.genres]
+        animated = [m for m in pool if ANIMATION in m.genres]
+        kept = set(m.id for m in (live + animated[:MAX_ANIMATION])[:RESULT_COUNT])
+        if len(kept) < RESULT_COUNT:
+            kept |= {m.id for m in animated[MAX_ANIMATION:MAX_ANIMATION + RESULT_COUNT - len(kept)]}
+        return [m for m in pool if m.id in kept]
+
+    def _final_reasons(self, m: MovieRecommendation, ctx: _Context, score: Optional[Dict[str, float]],
+                       used: Dict[str, int], llm_reasons: Dict[int, str]) -> List[str]:
+        reasons = self._reasons(m, ctx, score, used)
+        llm_reason = llm_reasons.get(m.id)
+        if not llm_reason:
+            return reasons
+        # La raison du LLM (tirée du résumé) d'abord, puis le lien avec la demande ou les goûts
+        return [llm_reason] + [r for r in reasons[:1] if r.lower() != llm_reason.lower()]
 
     # ---------------------------------------------------------- données
     def _catalogue(self, include_adult: bool) -> List[MovieRecommendation]:
@@ -194,7 +260,7 @@ class ChatRecommendationService:
 
     def _context(self, user_id: str, criteria: ChatCriteria, by_id: Dict[int, MovieRecommendation]) -> _Context:
         ctx = _Context(criteria=criteria, profile=self.taste_service.build_profile(user_id),
-                       max_runtime=criteria.max_runtime)
+                       max_runtime=criteria.max_runtime, year_min=criteria.year_min)
 
         resolved_people = self.chat_repository.resolve_people(criteria.people)
         ctx.people = {person_id: name for person_id, name in resolved_people.values()}
@@ -210,13 +276,24 @@ class ChatRecommendationService:
 
         ctx.theme_ids = set(self.chat_repository.resolve_keywords(criteria.themes).values())
 
-        if criteria.on_my_platforms:
-            has_providers, available = self.chat_repository.get_available_movie_ids(user_id)
-            if has_providers:
-                ctx.available = available
+        # Par défaut, seulement des films qu'on peut regarder : sur ses plateformes, sinon en streaming.
+        # Sans données de disponibilité en base (table media_media_provider vide), pas de filtre.
+        if not criteria.in_cinema:
+            streamable = self.chat_repository.get_streamable_movie_ids()
+            if not streamable:
+                if criteria.on_my_platforms:
+                    ctx.notes.append("Je ne peux pas encore vérifier la disponibilité sur les plateformes.")
             else:
-                ctx.notes.append("Choisis tes plateformes dans ton profil pour que je filtre ce qui est dispo.")
+                has_providers, available = self.chat_repository.get_available_movie_ids(user_id)
+                if has_providers:
+                    ctx.available = available
+                    ctx.availability.append(("mine", available))
+                elif criteria.on_my_platforms:
+                    ctx.notes.append("Choisis tes plateformes dans ton profil pour que je filtre ce qui est dispo.")
+                ctx.availability.append(("any", streamable))
 
+        if criteria.original_language or criteria.exclude_language:
+            ctx.languages = self.chat_repository.get_original_languages()
         if criteria.max_runtime or (criteria.shorter and ctx.anchors):
             ctx.runtimes = self.chat_repository.get_runtimes(list(by_id))
         if criteria.shorter and ctx.anchors and not criteria.max_runtime:
@@ -232,24 +309,30 @@ class ChatRecommendationService:
         people_ids = set(ctx.people)
         emotion_rule = EMOTION_GENRES.get(c.emotion) if c.emotion else None
 
-        def strict(m: MovieRecommendation) -> bool:
+        def strict(m: MovieRecommendation, check_emotion: bool = True) -> bool:
             if m.id in seen:
                 return False
             genres = set(m.genres)
             if genres & EXCLUDED_BY_DEFAULT and not genres & genre_ids:
                 return False
             # Genres principaux de l'émotion exigés (pas le « filet de sécurité » de l'algorithme d'accueil)
-            if emotion_rule and not emotion_rule.matches(genres):
+            if check_emotion and emotion_rule and not emotion_rule.matches(genres):
                 return False
-            if (c.year_min or c.year_max) and m.release_year is None:
+            if (ctx.year_min or c.year_max) and m.release_year is None:
                 return False
-            if c.year_min and m.release_year < c.year_min:
+            if ctx.year_min and m.release_year < ctx.year_min:
                 return False
             if c.year_max and m.release_year > c.year_max:
                 return False
             if ctx.max_runtime and not (0 < ctx.runtimes.get(m.id, 0) <= ctx.max_runtime):
                 return False
             if genre_ids and not genres & genre_ids:
+                return False
+            if c.original_language and ctx.languages.get(m.id) != c.original_language:
+                return False
+            if c.exclude_language and ctx.languages.get(m.id) == c.exclude_language:
+                return False
+            if c.no_animation and ANIMATION in genres:
                 return False
             if people_ids and not people_ids & {cr["person_id"] for cr in m.credits}:
                 return False
@@ -266,19 +349,43 @@ class ChatRecommendationService:
             return [m for m in movies if set(m.keywords) & ctx.theme_ids] if ctx.theme_ids else movies
 
         def with_platforms(movies):
-            return [m for m in movies if m.id in ctx.available] if ctx.available is not None else movies
+            if ctx.availability_level >= len(ctx.availability):
+                return movies
+            allowed = ctx.availability[ctx.availability_level][1]
+            return [m for m in movies if m.id in allowed]
 
-        # Du plus important au moins important : on assouplit d'abord les plateformes, puis le thème, puis la ressemblance
+        # Du plus important au moins important : on élargit d'abord la disponibilité (ses plateformes,
+        # puis tout le streaming, puis tout le catalogue), puis le thème, puis la ressemblance
         result = with_platforms(with_themes(with_anchors(base)))
-        if len(result) < MIN_RESULTS and ctx.available is not None:
-            result = with_themes(with_anchors(base))
-            ctx.relaxed.append("plateformes")
+        while len(result) < MIN_RESULTS and ctx.availability_level < len(ctx.availability):
+            level_name = ctx.availability[ctx.availability_level][0]
+            ctx.relaxed.append("plateformes" if level_name == "mine" else "streaming")
+            ctx.availability_level += 1
+            result = with_platforms(with_themes(with_anchors(base)))
         if len(result) < MIN_RESULTS and ctx.theme_ids:
-            result = with_anchors(base)
+            result = with_platforms(with_anchors(base))
             ctx.relaxed.append("thèmes")
         if len(result) < MIN_RESULTS and ctx.anchors:
-            result = base
+            result = with_platforms(base)
             ctx.relaxed.append("ressemblance")
+        if len(result) < MIN_RESULTS and c.recent and c.year_min:
+            # « Nouveauté », « récent » : le catalogue a peu de films très récents, on remonte un peu le temps
+            for step in RECENT_WIDEN_STEPS:
+                ctx.year_min = c.year_min - step
+                base = [m for m in catalogue if strict(m)]
+                result = with_platforms(with_themes(with_anchors(base)))
+                if len(result) >= MIN_RESULTS:
+                    break
+            ctx.relaxed.append("récent")
+        if len(result) < MIN_RESULTS and emotion_rule:
+            # Demande combinée (ex. dinosaures + histoire d'amour, dessin animé des années 80 + rire) :
+            # on garde les autres critères et on classe en priorité les films qui correspondent le mieux
+            # à l'émotion, au lieu de ne proposer qu'un ou deux films
+            loose = [m for m in catalogue if strict(m, check_emotion=False)]
+            subject = with_platforms(with_themes(with_anchors(loose)))
+            if len(subject) > len(result):
+                result = subject
+                ctx.relaxed.append("émotion")
         return result
 
     # ---------------------------------------------------------- score
@@ -312,7 +419,7 @@ class ChatRecommendationService:
             rule = EMOTION_GENRES[c.emotion]
             emotion_fit = _normalize({m.id: float(rule.affinity(set(m.genres))[0]) for m in movies})
 
-        w_taste, w_affinity, w_match, w_pop = NOVELTY_WEIGHTS[c.novelty]
+        w_taste, w_affinity, w_match, w_pop = POPULAR_WEIGHTS if c.popular else NOVELTY_WEIGHTS[c.novelty]
         scores: Dict[int, Dict[str, float]] = {}
         for m in movies:
             parts = []
@@ -324,7 +431,7 @@ class ChatRecommendationService:
                 parts.append(emotion_fit[m.id])
             match = sum(parts) / len(parts) if parts else 0.0
             match += self._intensity_bonus(m, c)
-            pop = popularity[m.id] if c.novelty != "surprise" else 1 - popularity[m.id]
+            pop = 1 - popularity[m.id] if c.novelty == "surprise" and not c.popular else popularity[m.id]
             total = w_taste * taste[m.id] + w_affinity * affinity[m.id] + w_match * match + w_pop * pop
             scores[m.id] = {"total": total, "taste": taste[m.id], "affinity": affinity[m.id], "anchor": anchor_sim[m.id]}
         return scores
@@ -339,24 +446,45 @@ class ChatRecommendationService:
             return 0.3 if genres & strong else 0.0
         return 0.0
 
-    def _pick(self, movies: List[MovieRecommendation], scores: Dict[int, Dict[str, float]], ctx: _Context) -> List[MovieRecommendation]:
+    def _pick(self, movies: List[MovieRecommendation], scores: Dict[int, Dict[str, float]], ctx: _Context,
+              count: int = RESULT_COUNT) -> List[MovieRecommendation]:
         ranked = sorted(movies, key=lambda m: (scores[m.id]["total"], m.popularity or 0), reverse=True)
-        # Diversité : un film par réalisateur, sauf si l'utilisateur a demandé une personne précise
+        # Diversité : un film par réalisateur (sauf personne demandée) et par saga ; sans demande
+        # explicite d'animation, au plus MAX_ANIMATION dessins animés, le reste en prises de vue réelles
         diversify = not ctx.people
-        chosen, directors, franchises = [], set(), set()
-        for m in ranked:
-            movie_directors = _people(m, DIRECTOR_JOB_ID)
-            franchise = franchise_key(m.title or "")
-            if diversify and movie_directors & directors:
-                continue
-            if franchise and franchise in franchises:
-                continue
-            chosen.append(m)
-            directors |= movie_directors
-            franchises.add(franchise)
-            if len(chosen) == RESULT_COUNT:
-                break
-        return chosen
+        limit_animation = ANIMATION not in ctx.criteria.genre_ids
+
+        def select(allow_extra_animation: bool, chosen: List[MovieRecommendation]) -> List[MovieRecommendation]:
+            directors = {d for m in chosen for d in _people(m, DIRECTOR_JOB_ID)}
+            franchises = {franchise_key(m.title or "") for m in chosen}
+            animated = sum(ANIMATION in m.genres for m in chosen)
+            for m in ranked:
+                if len(chosen) == count:
+                    break
+                if m in chosen:
+                    continue
+                movie_directors = _people(m, DIRECTOR_JOB_ID)
+                franchise = franchise_key(m.title or "")
+                if diversify and movie_directors & directors:
+                    continue
+                if franchise and franchise in franchises:
+                    continue
+                is_animated = ANIMATION in m.genres
+                if limit_animation and is_animated and animated >= MAX_ANIMATION and not allow_extra_animation:
+                    continue
+                chosen.append(m)
+                directors |= movie_directors
+                franchises.add(franchise)
+                animated += is_animated
+            return chosen
+
+        # Présélection pour le LLM : pas de limite d'animation ici, elle s'applique au choix final
+        chosen = select(count > RESULT_COUNT, [])
+        if len(chosen) < count:
+            chosen = select(True, chosen)   # pas assez de films en prises de vue réelles : on complète
+        # Garder l'ordre du classement
+        order = {m.id: i for i, m in enumerate(ranked)}
+        return sorted(chosen, key=lambda m: order[m.id])
 
     # ---------------------------------------------------------- textes
     def _reasons(self, m: MovieRecommendation, ctx: _Context, score: Optional[Dict[str, float]],
@@ -463,15 +591,27 @@ class ChatRecommendationService:
             return f"Sorti en {m.release_year}"
         return label
 
+    @staticmethod
+    def _has_criteria(ctx: _Context) -> bool:
+        c = ctx.criteria
+        return bool(c.emotion or c.genres or c.year_min or c.year_max or ctx.max_runtime or ctx.people
+                    or ctx.anchors or ctx.theme_ids or c.original_language or c.exclude_language
+                    or c.popular or c.no_animation
+                    or c.novelty != "equilibre")
+
     def _reply(self, ctx: _Context, count: int) -> str:
         c = ctx.criteria
         if count == 0:
             return " ".join(["Je n'ai trouvé aucun film qui corresponde à tout ça, ou tu les as déjà vus.",
                              "Essaie d'élargir un peu ta demande."] + ctx.notes)
         parts = []
-        if c.emotion:
+        if c.emotion and "émotion" not in ctx.relaxed:
             phrase = EMOTION_PHRASES[c.emotion]
             parts.append(phrase[c.intensity] if isinstance(phrase, dict) else phrase)
+        if c.exclude_language == "fr":
+            parts.append("étrangers")
+        if c.original_language:
+            parts.append(LANGUAGE_ADJECTIVES.get(c.original_language, f"en langue « {c.original_language} »"))
         if ctx.people:
             parts.append("autour de " + " et ".join(ctx.people.values()))
         if ctx.anchors:
@@ -483,25 +623,37 @@ class ChatRecommendationService:
                 parts.append(f"des années {c.year_min % 100:02d}" if c.year_min < 2000 else f"des années {c.year_min}")
             else:
                 parts.append(f"sortis entre {c.year_min} et {c.year_max}")
-        elif c.year_min:
-            parts.append(f"sortis depuis {c.year_min}")
+        elif ctx.year_min:
+            parts.append(f"sortis depuis {ctx.year_min}")
         elif c.year_max:
             parts.append(f"sortis avant {c.year_max}")
         if ctx.max_runtime:
             parts.append(f"de moins de {ctx.max_runtime // 60} h {ctx.max_runtime % 60:02d}")
-        if ctx.available is not None and "plateformes" not in ctx.relaxed:
+        level = ctx.availability[ctx.availability_level][0] if ctx.availability_level < len(ctx.availability) else None
+        if level == "mine":
             parts.append("dispos sur tes plateformes")
+        elif level == "any":
+            parts.append("disponibles en streaming")
 
         noun = "film" if count == 1 else "films"
         start = "Pour te surprendre, voici" if c.novelty == "surprise" else "Voici"
         sentence = f"{start} {count} {noun} " + (", ".join(parts) if parts else "choisis selon tes goûts") + "."
         notes = list(ctx.notes)
+        if not self._has_criteria(ctx):
+            notes.insert(0, "Je n'ai pas reconnu de critère précis dans ta demande. Essaie avec une ambiance, "
+                            "un genre, une époque, un acteur ou un film que tu as aimé.")
         if "plateformes" in ctx.relaxed:
-            notes.append("Je n'en ai pas trouvé assez sur tes plateformes, j'en ai ajouté d'autres.")
+            notes.append("Je n'en ai pas trouvé assez sur tes plateformes : j'ai ajouté des films dispos ailleurs en streaming.")
+        if "streaming" in ctx.relaxed:
+            notes.append("J'ai dû ajouter des films qui ne sont pas encore disponibles en streaming.")
         if "thèmes" in ctx.relaxed:
             notes.append("Peu de films collent exactement au thème, j'ai élargi un peu.")
         if "ressemblance" in ctx.relaxed:
             notes.append("Peu de films ressemblent vraiment à celui-là, j'ai élargi un peu.")
+        if "récent" in ctx.relaxed:
+            notes.append("Il y a peu de nouveautés de ce genre dans notre catalogue, j'ai remonté un peu le temps.")
+        if "émotion" in ctx.relaxed:
+            notes.append("Peu de films combinent tout ça : voici les plus proches, les plus correspondants en premier.")
         if count < MIN_RESULTS:
             notes.append("Je n'ai pas trouvé plus de films qui correspondent et que tu n'as pas déjà vus.")
         return " ".join([sentence] + notes)

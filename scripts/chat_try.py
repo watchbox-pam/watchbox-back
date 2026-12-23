@@ -26,6 +26,7 @@ from repository.recommendation_repository import RecommendationRepository  # noq
 from repository.taste_profile_repository import TasteProfileRepository  # noqa: E402
 from service.chat_criteria_service import ChatCriteriaService  # noqa: E402
 from service.chat_recommendation_service import ChatRecommendationService  # noqa: E402
+from service.chat_rerank_service import ChatRerankService  # noqa: E402
 from service.taste_profile_service import TasteProfileService  # noqa: E402
 from utils.llm_client import LlmClient, LlmError  # noqa: E402
 
@@ -76,7 +77,7 @@ def main():
     llm = LlmClient.from_env()
     taste_repo, reco_repo = TasteProfileRepository(), RecommendationRepository()
     service = ChatRecommendationService(ChatCriteriaService(llm), TasteProfileService(taste_repo, reco_repo),
-                                        taste_repo, ChatRepository(), reco_repo)
+                                        taste_repo, ChatRepository(), reco_repo, rerank_service=ChatRerankService.from_env(llm))
     for message in messages:
         print(f"\n=== « {message} »")
         try:
@@ -86,7 +87,7 @@ def main():
             continue
         print(f"{llm.model} — LLM {llm.last_duration_ms} ms — total {response.duration_ms} ms")
         print("Critères :", json.dumps(response.criteria.model_dump(mode="json", exclude_defaults=True), ensure_ascii=False))
-        print("Réponse  :", response.reply)
+        print("Réponse  :", response.reply + ("  [choix du LLM]" if response.reranked else ""))
         for m in response.movies:
             infos = ", ".join(str(x) for x in (m.release_year, f"{m.runtime} min" if m.runtime else None) if x)
             print(f"  - {m.title} ({infos})" + (f" — {' / '.join(m.reasons)}" if m.reasons else ""))

@@ -68,8 +68,12 @@ class FakeTasteRepo:
 
 
 class FakeChatRepo:
-    def __init__(self, providers=None):
+    def __init__(self, providers=None, streamable=None):
         self.providers = providers
+        self.streamable = streamable   # None = tout le catalogue est en streaming
+
+    def get_streamable_movie_ids(self):
+        return set(self.streamable) if self.streamable is not None else set(BY_ID) | set(range(100, 500))
 
     def resolve_people(self, names):
         known = {"Martin Scorsese": (SCORSESE, "Martin Scorsese"), "Christopher Nolan": (NOLAN, "Christopher Nolan")}
@@ -84,6 +88,12 @@ class FakeChatRepo:
 
     def get_runtimes(self, ids):
         return {i: RUNTIMES[i] for i in ids if i in RUNTIMES}
+
+    def get_original_languages(self):
+        return {i: ("fr" if i in (4, 9) else "en") for i in BY_ID}
+
+    def get_overviews(self, ids):
+        return {i: f"Résumé {i}" for i in ids}
 
     def get_available_movie_ids(self, user_id):
         return (self.providers is not None, set(self.providers or []))
@@ -102,9 +112,9 @@ def clear_cache():
     module._catalogue_cache.clear()
 
 
-def recommend(criteria, seen=(), providers=None, profile=None):
+def recommend(criteria, seen=(), providers=None, profile=None, streamable=None):
     service = ChatRecommendationService(FakeCriteria(criteria), FakeTaste(profile), FakeTasteRepo(seen),
-                                        FakeChatRepo(providers), FakeRecoRepo(), ml_provider=lambda: None)
+                                        FakeChatRepo(providers, streamable), FakeRecoRepo(), ml_provider=lambda: None)
     return service.recommend("u1", "demande")
 
 
@@ -198,6 +208,7 @@ def test_platforms_are_relaxed_when_too_few_results():
     response = recommend(ChatCriteria(on_my_platforms=True, themes=["heist"]), providers=[7])
     assert "plateformes" in response.relaxed
     assert "pas trouvé assez sur tes plateformes" in response.reply
+    assert "dispos ailleurs en streaming" in response.reply
 
 
 def test_platform_filter_when_enough_results():
@@ -270,3 +281,157 @@ def test_description_templates_alternate_and_agree_in_gender():
     second = ChatRecommendationService._describe(movie(51, 2001, [COMEDY], [(2, 537)]), ctx, {2}, used)
     assert first == "Comédie de Jean Dupont"
     assert second == "Une comédie signée Ana Lima"
+
+
+def test_combined_request_keeps_the_subject_and_ranks_by_emotion():
+    # Un seul film « braquage » est une comédie : on garde le thème et on classe la comédie en premier
+    response = recommend(ChatCriteria(themes=["heist"], emotion=Emotion.RIRE))
+    assert "émotion" in response.relaxed
+    assert set(ids(response)) <= {7, 8, 9}
+    assert ids(response)[0] == 9
+    assert "Peu de films combinent tout ça" in response.reply
+
+
+def test_original_language_filter():
+    response = recommend(ChatCriteria(original_language="fr"))
+    assert set(ids(response)) == {4, 9}
+    assert "français" in response.reply
+
+
+def _catalogue_with_animation(monkeypatch, n_animated, n_live):
+    animated = [movie(300 + i, 2005, [16, 10751], [(3000 + i, 537)], popularity=90 - i) for i in range(n_animated)]
+    live = [movie(400 + i, 2005, [10751, COMEDY], [(4000 + i, 537)], popularity=10 - i) for i in range(n_live)]
+    for i, m in enumerate(animated + live):
+        m.title = f"Titre {chr(97 + i)}{chr(98 + i)}"
+    catalogue = animated + live
+    monkeypatch.setattr(FakeRecoRepo, "get_movie_genres", lambda self: {m.id: set(m.genres) for m in catalogue})
+    monkeypatch.setattr(FakeRecoRepo, "find_candidates", lambda self, ids, include_adult=False: catalogue)
+
+
+def test_animation_is_mixed_with_live_action(monkeypatch):
+    _catalogue_with_animation(monkeypatch, n_animated=6, n_live=6)
+    response = recommend(ChatCriteria(genres=["familial"]))
+    animated = [m for m in response.movies if 300 <= m.id < 400]   # ids 300+ : films d'animation
+    assert len(animated) == 2 and len(response.movies) == 5
+
+
+def test_animation_completes_when_not_enough_live_action(monkeypatch):
+    _catalogue_with_animation(monkeypatch, n_animated=6, n_live=1)
+    response = recommend(ChatCriteria(genres=["familial"]))
+    assert len(response.movies) == 5
+
+
+def test_explicit_animation_request_is_not_limited(monkeypatch):
+    _catalogue_with_animation(monkeypatch, n_animated=6, n_live=6)
+    response = recommend(ChatCriteria(genres=["animation"]))
+    assert all(300 <= m.id < 400 for m in response.movies)
+
+
+def test_no_animation_request(monkeypatch):
+    _catalogue_with_animation(monkeypatch, n_animated=6, n_live=6)
+    response = recommend(ChatCriteria(genres=["familial"], no_animation=True))
+    assert all(400 <= m.id < 500 for m in response.movies)
+
+
+def test_emotion_is_relaxed_when_it_leaves_too_few_movies():
+    # Aucune comédie des années 90 dans le catalogue de test : on garde l'époque, l'émotion devient un classement
+    response = recommend(ChatCriteria(emotion=Emotion.RIRE, year_min=1990, year_max=1999))
+    assert "émotion" in response.relaxed
+    assert len(response.movies) >= 3
+    assert all(1990 <= BY_ID[m.id].release_year <= 1999 for m in response.movies)
+
+
+def test_platforms_apply_by_default_when_the_user_has_some():
+    response = recommend(ChatCriteria(), providers=[1, 2, 4, 9])
+    assert set(ids(response)) <= {1, 2, 4, 9}
+    assert "dispos sur tes plateformes" in response.reply
+
+
+def test_without_platforms_only_streamable_movies():
+    response = recommend(ChatCriteria(), streamable=[1, 2, 3, 4])
+    assert set(ids(response)) <= {1, 2, 3, 4}
+    assert "disponibles en streaming" in response.reply
+
+
+def test_cinema_only_movies_as_last_resort():
+    response = recommend(ChatCriteria(themes=["heist"]), streamable=[1])
+    assert "streaming" in response.relaxed
+    assert "pas encore disponibles en streaming" in response.reply
+
+
+def test_in_cinema_disables_the_streaming_filter():
+    response = recommend(ChatCriteria(in_cinema=True), streamable=[1])
+    assert len(response.movies) == 5 and response.relaxed == []
+
+
+def test_popular_request_ranks_by_popularity():
+    response = recommend(ChatCriteria(popular=True))
+    popularity = [BY_ID[i].popularity for i in ids(response)]
+    assert popularity[0] == max(m.popularity for m in CATALOGUE)   # le plus populaire en premier
+
+
+def test_request_without_any_criterion_is_flagged():
+    response = recommend(ChatCriteria(themes=["inconnu total"]))
+    assert "Je n'ai pas reconnu de critère précis" in response.reply
+
+
+def test_request_with_criteria_is_not_flagged():
+    response = recommend(ChatCriteria(emotion=Emotion.FRISSON))
+    assert "Je n'ai pas reconnu" not in response.reply
+
+
+def test_no_availability_data_means_no_filter():
+    response = recommend(ChatCriteria(on_my_platforms=True), providers=[1], streamable=[])
+    assert len(response.movies) == 5 and response.relaxed == []
+    assert "Je ne peux pas encore vérifier la disponibilité" in response.reply
+    assert "dispos sur tes plateformes" not in response.reply
+
+
+def test_exclude_french_movies():
+    response = recommend(ChatCriteria(exclude_language="fr"))
+    assert not {4, 9} & set(ids(response))
+    assert "étrangers" in response.reply
+
+
+class FakeRerank:
+    enabled = True
+
+    def __init__(self, choose):
+        self.choose, self.seen = choose, []
+
+    def rerank(self, message, candidates, count):
+        self.seen = [c.id for c in candidates]
+        return self.choose(self.seen)
+
+
+def recommend_reranked(criteria, choose):
+    rerank = FakeRerank(choose)
+    service = ChatRecommendationService(FakeCriteria(criteria), FakeTaste(None), FakeTasteRepo(()),
+                                        FakeChatRepo(), FakeRecoRepo(), ml_provider=lambda: None, rerank_service=rerank)
+    return service.recommend("u1", "demande"), rerank
+
+
+def test_rerank_uses_llm_choice_and_reason_first():
+    response, rerank = recommend_reranked(ChatCriteria(), lambda seen: [(i, f"Raison LLM {i}") for i in seen[-5:]])
+    assert len(rerank.seen) > 5
+    assert ids(response) == rerank.seen[-5:]
+    assert response.reranked and all(m.reasons[0].startswith("Raison LLM") for m in response.movies)
+
+
+def test_rerank_fallback_keeps_backend_ranking():
+    plain = recommend(ChatCriteria())
+    response, _ = recommend_reranked(ChatCriteria(), lambda seen: None)
+    assert ids(response) == ids(plain) and not response.reranked
+
+
+def test_rerank_partial_choice_is_completed():
+    response, rerank = recommend_reranked(ChatCriteria(), lambda seen: [(seen[-1], "a"), (seen[-2], "b"), (seen[-3], "c")])
+    assert len(response.movies) == 5 and ids(response)[:3] == [rerank.seen[-1], rerank.seen[-2], rerank.seen[-3]]
+
+
+def test_recent_widens_years_when_catalogue_has_too_few():
+    newest = max(m.release_year for m in CATALOGUE if m.release_year)
+    strict = recommend(ChatCriteria(year_min=newest + 1))
+    assert strict.movies == []
+    widened = recommend(ChatCriteria(year_min=newest + 1, recent=True))
+    assert widened.movies and "récent" in widened.relaxed and "remonté un peu le temps" in widened.reply
