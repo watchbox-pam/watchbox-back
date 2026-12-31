@@ -12,6 +12,8 @@ from service.recommendation_service import RecommendationService
 from domain.models.home_theme import HomeTheme
 from repository.taste_profile_repository import TasteProfileRepository
 from service.home_themes_service import HomeThemesService
+from service.home_series_themes_service import HomeSeriesThemesService
+from repository.tv_catalogue_repository import TvCatalogueRepository
 from service.taste_profile_service import TasteProfileService
 
 recommendation_router = APIRouter(prefix="/recommendations", tags=["Recommendations"])
@@ -45,6 +47,18 @@ def get_home_themes(
     user_id: str = Depends(get_current_user),
     include_adult: bool = Depends(get_adult_content),
     service: HomeThemesService = Depends(get_home_themes_service),
+    limit: int = Query(15, ge=5, le=30)
+):
+    return service.get_themes(user_id, limit=limit, include_adult=include_adult)
+
+def get_home_series_themes_service() -> HomeSeriesThemesService:
+    return HomeSeriesThemesService(TvCatalogueRepository(), TasteProfileRepository())
+
+@recommendation_router.get("/home/series-themes", response_model=list[HomeTheme])
+def get_home_series_themes(
+    user_id: str = Depends(get_current_user),
+    include_adult: bool = Depends(get_adult_content),
+    service: HomeSeriesThemesService = Depends(get_home_series_themes_service),
     limit: int = Query(15, ge=5, le=30)
 ):
     return service.get_themes(user_id, limit=limit, include_adult=include_adult)

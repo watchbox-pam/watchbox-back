@@ -51,6 +51,11 @@ def _warm_catalogue():
         RecommendationRepository().warm_catalogue()
     except Exception:
         logger.exception("Préchargement du catalogue de recommandation échoué")
+    try:
+        from repository.tv_catalogue_repository import TvCatalogueRepository
+        TvCatalogueRepository().get_catalogue()
+    except Exception:
+        logger.exception("Préchargement du catalogue des séries échoué")
 
 def _prewarm_quiz():
     service = QuizService(QuizRepository())
