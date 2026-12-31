@@ -164,38 +164,55 @@ class RecommendationRepository(IRecommendationRepository):
                        len(movies), time.monotonic() - started)
 
     def _load_catalogue(self) -> Tuple[Dict[int, MovieRecommendation], Set[int]]:
-        movies: Dict[int, MovieRecommendation] = {}
-        adult_ids: Set[int] = set()
+        """Quatre requêtes simples (films, genres, mots-clés, casting) assemblées en Python.
+
+        Une seule requête avec les jointures croisait, pour chaque film, tous ses mots-clés avec
+        tout son casting (20 × 12 = 240 lignes par film avant dédoublonnage) : beaucoup plus lente.
+        """
         with SessionLocal() as session:
-            query = (
-                _with_scoring_data(select(
+            genres = dict(session.execute(
+                select(t_movie_movie_genre.c.movie_id, func.array_agg(distinct(t_movie_movie_genre.c.genre_id)))
+                .group_by(t_movie_movie_genre.c.movie_id)
+            ).all())
+            keywords = dict(session.execute(
+                select(DBMediaKeyword.movie_id, func.array_agg(distinct(DBMediaKeyword.keyword_id)))
+                .where(DBMediaKeyword.movie_id.is_not(None))
+                .group_by(DBMediaKeyword.movie_id)
+            ).all())
+            credits = dict(session.execute(
+                select(DBCredit.movie_id, func.array_agg(distinct(array([DBCredit.person_id, DBCredit.job_id]))))
+                .where(DBCredit.movie_id.is_not(None), _SCORED_CREDITS)
+                .group_by(DBCredit.movie_id)
+            ).all())
+            rows = session.execute(
+                select(
                     DBMovie.id,
                     DBMovie.popularity,
                     DBMovie.title,
                     DBMovie.poster_path,
-                    func.array_agg(distinct(t_movie_movie_genre.c.genre_id)),
-                    _KEYWORD_IDS,
-                    _CREDIT_PAIRS,
                     cast(extract("year", DBMovie.release_date), Integer),
                     DBMovie.adult,
-                ))
-                .group_by(DBMovie.id)
-            )
-            for movie_id, popularity, title, poster_path, genres, keywords, credits, release_year, adult \
-                    in session.execute(query).all():
-                movies[movie_id] = MovieRecommendation(
-                    id=movie_id,
-                    popularity=popularity,
-                    title=title,
-                    poster_path=poster_path,
-                    genres=genres,
-                    keywords=keywords or [],
-                    credits=_to_credits(credits),
-                    weight=0,
-                    release_year=release_year
                 )
-                if adult:
-                    adult_ids.add(movie_id)
+            ).all()
+
+        movies: Dict[int, MovieRecommendation] = {}
+        adult_ids: Set[int] = set()
+        for movie_id, popularity, title, poster_path, release_year, adult in rows:
+            if movie_id not in genres:   # comme avant : un film sans genre n'est pas candidat
+                continue
+            movies[movie_id] = MovieRecommendation(
+                id=movie_id,
+                popularity=popularity,
+                title=title,
+                poster_path=poster_path,
+                genres=list(genres[movie_id]),
+                keywords=list(keywords.get(movie_id) or []),
+                credits=_to_credits(credits.get(movie_id)),
+                weight=0,
+                release_year=release_year
+            )
+            if adult:
+                adult_ids.add(movie_id)
         return movies, adult_ids
 
     def find_with_review(self, user_id: str, movie_ids: List[int]) -> List[MovieReview]:
