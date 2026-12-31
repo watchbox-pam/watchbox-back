@@ -13,3 +13,5 @@ class TvItem:
     genres: List[int] = field(default_factory=list)
     actor_ids: List[int] = field(default_factory=list)
     adult: bool = False
+    vote_count: int = 0
+    romance: bool = False      # mot-clé romance / amour (TMDB n'a pas de genre Romance pour les séries)

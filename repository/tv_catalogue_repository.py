@@ -14,6 +14,8 @@ from sqlalchemy import Integer, cast, distinct, extract, func, select
 from database.db import SessionLocal
 from database.models import (
     Credit as DBCredit,
+    Keyword as DBKeyword,
+    MediaKeyword as DBMediaKeyword,
     Playlist as DBPlaylist,
     PlaylistMedia as DBPlaylistMedia,
     Review as DBReview,
@@ -28,6 +30,8 @@ logger = logging.getLogger(__name__)
 CATALOGUE_TTL_SECONDS = 600
 ACTOR_CREDIT_TYPE = 1
 TOP_BILLED_ORDER = 10
+ROMANCE_KEYWORDS = ["romance", "love", "romantic comedy", "love triangle", "first love", "forbidden love",
+                    "lovers", "falling in love", "romantic drama"]
 
 
 class _TvCache:
@@ -115,14 +119,21 @@ class TvCatalogueRepository:
                        DBCredit.order < TOP_BILLED_ORDER)
                 .group_by(DBCredit.tv_id)
             ).all())
+            romance = set(session.scalars(
+                select(distinct(DBMediaKeyword.tv_id))
+                .join(DBKeyword, DBKeyword.id == DBMediaKeyword.keyword_id)
+                .where(DBMediaKeyword.tv_id.is_not(None), func.lower(DBKeyword.name).in_(ROMANCE_KEYWORDS))
+            ))
             rows = session.execute(
                 select(DBTv.id, DBTv.name, DBTv.poster_path, DBTv.popularity,
-                       cast(extract("year", DBTv.first_air_date), Integer), DBTv.adult)
+                       cast(extract("year", DBTv.first_air_date), Integer), DBTv.adult,
+                       DBTv.vote_count)
             ).all()
         return {
             tv_id: TvItem(id=tv_id, name=name, poster_path=poster_path, popularity=popularity or 0.0,
                           first_air_year=year, genres=list(genres[tv_id]),
-                          actor_ids=list(actors.get(tv_id) or []), adult=bool(adult))
-            for tv_id, name, poster_path, popularity, year, adult in rows
+                          actor_ids=list(actors.get(tv_id) or []), adult=bool(adult), vote_count=vote_count or 0,
+                          romance=tv_id in romance)
+            for tv_id, name, poster_path, popularity, year, adult, vote_count in rows
             if tv_id in genres
         }
