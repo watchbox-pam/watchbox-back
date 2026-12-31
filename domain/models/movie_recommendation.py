@@ -18,3 +18,4 @@ class MovieRecommendation:
     keywords: List[Keyword]
     credits: List[PersonDetail]
     release_year: Optional[int] = None
+    revenue: Optional[int] = None

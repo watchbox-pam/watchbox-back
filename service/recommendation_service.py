@@ -12,6 +12,8 @@ from domain.models.movie_recommendation import MovieRecommendation
 from domain.models.emotion import Emotion, EMOTION_GENRES, emotions_of
 from domain.models.movie_review import MovieReview
 from service.ml_state import get_ml
+from service.nostalgia import (NOSTALGIA_EMOTION_WEIGHT, NOSTALGIA_MIN_SUCCESS, is_old, nostalgia_score,
+                               success_scores)
 
 SKIP_PENALTY = 0.5
 FAVORITE_PREFERENCE = 1.0
@@ -40,6 +42,7 @@ class RecommendationService(IRecommendationService):
     def __init__(self, repository: IRecommendationRepository, playlist_repository: IPlaylistRepository):
         self.repository = repository
         self.playlist_repository = playlist_repository
+        self._nostalgia_success: dict = {}
 
     def _get_adaptive_weights(self, user_id: str, rating_count: int) -> tuple:
         ml = get_ml()
@@ -124,9 +127,9 @@ class RecommendationService(IRecommendationService):
         n_secondary = len(film_genres & set(emotion_genres.secondary))
         genre_fit = min(1.0, (n_core + 0.5 * n_secondary) / 2)
         if emotion == Emotion.NOSTALGIE:
-            childhood = self._childhood_fit(media.release_year, birth_year)
-            if childhood is not None:
-                return 0.4 * genre_fit + 0.6 * childhood
+            # Époque lointaine + gros succès ; l'enfance de l'utilisateur en bonus si on la connaît
+            return nostalgia_score(self._nostalgia_success.get(media.id, 0.0), media.release_year,
+                                   _today().year, self._childhood_fit(media.release_year, birth_year))
         return genre_fit
 
     def _is_main_emotion(self, media: MovieRecommendation, emotion: Emotion) -> bool:
@@ -142,18 +145,28 @@ class RecommendationService(IRecommendationService):
     def _with_emotion(self, taste: float, media: MovieRecommendation, emotion: Emotion | None, birth_year: int | None) -> float:
         if emotion is None:
             return taste
-        score = taste * (1 - EMOTION_WEIGHT) + self._emotion_score(media, emotion, birth_year) * EMOTION_WEIGHT
+        weight = NOSTALGIA_EMOTION_WEIGHT if emotion == Emotion.NOSTALGIE else EMOTION_WEIGHT
+        score = taste * (1 - weight) + self._emotion_score(media, emotion, birth_year) * weight
         if not self._is_main_emotion(media, emotion):
             score *= SECONDARY_EMOTION_PENALTY
         return score
 
     def _find_candidates(self, emotion: Emotion | None, include_adult: bool) -> List[MovieRecommendation]:
         movie_genres = self.repository.get_movie_genres()
+        if emotion == Emotion.NOSTALGIE:
+            return self._nostalgia_candidates(list(movie_genres), include_adult)
         if emotion is None:
             movie_ids = list(movie_genres)
         else:
             movie_ids = [movie_id for movie_id, genres in movie_genres.items() if emotion in emotions_of(genres)]
         return self.repository.find_candidates(movie_ids, include_adult)
+
+    def _nostalgia_candidates(self, movie_ids: List[int], include_adult: bool) -> List[MovieRecommendation]:
+        """Films sortis il y a 10 ans ou plus, dans la moitié haute des succès (popularité ou recette)."""
+        year = _today().year
+        old = [m for m in self.repository.find_candidates(movie_ids, include_adult) if is_old(m.release_year, year)]
+        self._nostalgia_success = success_scores((m.id, m.popularity, m.revenue) for m in old)
+        return [m for m in old if self._nostalgia_success[m.id] >= NOSTALGIA_MIN_SUCCESS]
 
     def _is_cold_start(self, user_id: str, watchlist_ids: list, history_ids: list, favorites_ids: list) -> bool:
         ml = get_ml()

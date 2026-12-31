@@ -192,12 +192,13 @@ class RecommendationRepository(IRecommendationRepository):
                     DBMovie.poster_path,
                     cast(extract("year", DBMovie.release_date), Integer),
                     DBMovie.adult,
+                    DBMovie.revenue,
                 )
             ).all()
 
         movies: Dict[int, MovieRecommendation] = {}
         adult_ids: Set[int] = set()
-        for movie_id, popularity, title, poster_path, release_year, adult in rows:
+        for movie_id, popularity, title, poster_path, release_year, adult, revenue in rows:
             if movie_id not in genres:   # comme avant : un film sans genre n'est pas candidat
                 continue
             movies[movie_id] = MovieRecommendation(
@@ -209,7 +210,8 @@ class RecommendationRepository(IRecommendationRepository):
                 keywords=list(keywords.get(movie_id) or []),
                 credits=_to_credits(credits.get(movie_id)),
                 weight=0,
-                release_year=release_year
+                release_year=release_year,
+                revenue=revenue
             )
             if adult:
                 adult_ids.add(movie_id)
