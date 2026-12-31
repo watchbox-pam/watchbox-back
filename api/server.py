@@ -45,6 +45,12 @@ def _train_and_refresh():
         logger.exception("Entraînement ML échoué, conservation du modèle précédent")
     refresh_ml()
 
+def _warm_catalogue():
+    try:
+        RecommendationRepository().warm_catalogue()
+    except Exception:
+        logger.exception("Préchargement du catalogue de recommandation échoué")
+
 def _prewarm_quiz():
     service = QuizService(QuizRepository())
     for genre_slug in GENRE_SLUG_TO_ID:
@@ -62,6 +68,7 @@ async def lifespan(app: FastAPI):
     refresh_ml()
     threading.Thread(target=_train_and_refresh, daemon=True).start()
     threading.Thread(target=_prewarm_quiz, daemon=True).start()
+    threading.Thread(target=_warm_catalogue, daemon=True).start()
     scheduler.add_job(_train_and_refresh, 'cron', hour=3)
     scheduler.start()
     print("Scheduler démarré.")

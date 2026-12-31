@@ -1,5 +1,9 @@
+import copy
+import logging
+import threading
+import time
 from datetime import date
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from sqlalchemy import Float, Integer, and_, case, cast, distinct, extract, func, literal, or_, select, union_all
 from sqlalchemy.dialects.postgresql import array
@@ -19,6 +23,25 @@ from database.models import (
 from domain.interfaces.repositories.i_recommendation_repository import IRecommendationRepository
 from domain.models.movie_recommendation import MovieRecommendation
 from domain.models.movie_review import MovieReview
+
+logger = logging.getLogger(__name__)
+
+# Catalogue des films candidats (genres, mots-clés, casting) gardé en mémoire : le relire à chaque
+# demande prenait plusieurs secondes avec ~17 000 films. Passé ce délai, l'ancien catalogue reste
+# servi pendant qu'il est rechargé en arrière-plan.
+CATALOGUE_TTL_SECONDS = 600
+
+
+class _CatalogueCache:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.loaded_at = 0.0
+        self.movies: Optional[Dict[int, MovieRecommendation]] = None
+        self.adult_ids: Set[int] = set()
+        self.refreshing = False
+
+
+_cache = _CatalogueCache()
 
 ACTOR_CREDIT_TYPE = 1
 CREW_CREDIT_TYPE = 2
@@ -91,7 +114,58 @@ class RecommendationRepository(IRecommendationRepository):
         return medias
 
     def find_candidates(self, movie_ids: List[int], include_adult: bool = False) -> List[MovieRecommendation]:
-        medias: List[MovieRecommendation] = []
+        movies, adult_ids = self._catalogue()
+        # Copies : les services écrivent leur score dans `weight`
+        return [
+            copy.copy(movies[movie_id]) for movie_id in movie_ids
+            if movie_id in movies and (include_adult or movie_id not in adult_ids)
+        ]
+
+    def get_movie_genres(self) -> Dict[int, Set[int]]:
+        movies, _ = self._catalogue()
+        return {movie_id: set(movie.genres or []) for movie_id, movie in movies.items()}
+
+    def warm_catalogue(self) -> None:
+        """Chargement au démarrage du back, pour que le premier utilisateur n'attende pas."""
+        self._catalogue()
+
+    # ------------------------------------------------------------ cache du catalogue
+    def _catalogue(self) -> Tuple[Dict[int, MovieRecommendation], Set[int]]:
+        if _cache.movies is not None:
+            if time.monotonic() - _cache.loaded_at >= CATALOGUE_TTL_SECONDS:
+                self._refresh_in_background()
+            return _cache.movies, _cache.adult_ids
+        with _cache.lock:   # premier chargement : une seule requête, les autres attendent
+            if _cache.movies is None:
+                self._reload()
+        return _cache.movies, _cache.adult_ids
+
+    def _refresh_in_background(self) -> None:
+        with _cache.lock:
+            if _cache.refreshing:
+                return
+            _cache.refreshing = True
+
+        def run():
+            try:
+                self._reload()
+            except Exception:
+                logger.exception("Rechargement du catalogue échoué, l'ancien est conservé")
+            finally:
+                _cache.refreshing = False
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _reload(self) -> None:
+        started = time.monotonic()
+        movies, adult_ids = self._load_catalogue()
+        _cache.movies, _cache.adult_ids, _cache.loaded_at = movies, adult_ids, time.monotonic()
+        logger.warning("Catalogue de recommandation chargé : %d films en %.1f s",
+                       len(movies), time.monotonic() - started)
+
+    def _load_catalogue(self) -> Tuple[Dict[int, MovieRecommendation], Set[int]]:
+        movies: Dict[int, MovieRecommendation] = {}
+        adult_ids: Set[int] = set()
         with SessionLocal() as session:
             query = (
                 _with_scoring_data(select(
@@ -103,14 +177,13 @@ class RecommendationRepository(IRecommendationRepository):
                     _KEYWORD_IDS,
                     _CREDIT_PAIRS,
                     cast(extract("year", DBMovie.release_date), Integer),
+                    DBMovie.adult,
                 ))
-                .where(DBMovie.id.in_(movie_ids))
                 .group_by(DBMovie.id)
             )
-            if not include_adult:
-                query = query.where((DBMovie.adult == False) | (DBMovie.adult == None))  # noqa: E711, E712
-            for movie_id, popularity, title, poster_path, genres, keywords, credits, release_year in session.execute(query).all():
-                medias.append(MovieRecommendation(
+            for movie_id, popularity, title, poster_path, genres, keywords, credits, release_year, adult \
+                    in session.execute(query).all():
+                movies[movie_id] = MovieRecommendation(
                     id=movie_id,
                     popularity=popularity,
                     title=title,
@@ -120,16 +193,10 @@ class RecommendationRepository(IRecommendationRepository):
                     credits=_to_credits(credits),
                     weight=0,
                     release_year=release_year
-                ))
-        return medias
-
-    def get_movie_genres(self) -> Dict[int, Set[int]]:
-        with SessionLocal() as session:
-            results = session.execute(
-                select(t_movie_movie_genre.c.movie_id, func.array_agg(t_movie_movie_genre.c.genre_id))
-                .group_by(t_movie_movie_genre.c.movie_id)
-            ).all()
-            return {movie_id: set(genres) for movie_id, genres in results}
+                )
+                if adult:
+                    adult_ids.add(movie_id)
+        return movies, adult_ids
 
     def find_with_review(self, user_id: str, movie_ids: List[int]) -> List[MovieReview]:
         medias: List[MovieReview] = []
