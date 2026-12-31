@@ -9,6 +9,10 @@ from domain.models.emotion import Emotion
 from repository.playlist_repository import PlaylistRepository
 from repository.recommendation_repository import RecommendationRepository
 from service.recommendation_service import RecommendationService
+from domain.models.home_theme import HomeTheme
+from repository.taste_profile_repository import TasteProfileRepository
+from service.home_themes_service import HomeThemesService
+from service.taste_profile_service import TasteProfileService
 
 recommendation_router = APIRouter(prefix="/recommendations", tags=["Recommendations"])
 
@@ -28,6 +32,22 @@ def get_because_you_liked(
     limit: int = Query(20, ge=1, le=50)
 ):
     return service.get_because_you_liked(user_id, limit=limit, include_adult=include_adult)
+
+def get_home_themes_service() -> HomeThemesService:
+    recommendation_repository = RecommendationRepository()
+    taste_repository = TasteProfileRepository()
+    return HomeThemesService(TasteProfileService(taste_repository, recommendation_repository),
+                             taste_repository, recommendation_repository)
+
+# Déclarée avant /home pour la lisibilité ; chemins distincts, pas de conflit
+@recommendation_router.get("/home/themes", response_model=list[HomeTheme])
+def get_home_themes(
+    user_id: str = Depends(get_current_user),
+    include_adult: bool = Depends(get_adult_content),
+    service: HomeThemesService = Depends(get_home_themes_service),
+    limit: int = Query(15, ge=5, le=30)
+):
+    return service.get_themes(user_id, limit=limit, include_adult=include_adult)
 
 @recommendation_router.get("/home")
 def get_home_recommendations(
