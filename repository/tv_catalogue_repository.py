@@ -20,6 +20,7 @@ from database.models import (
     PlaylistMedia as DBPlaylistMedia,
     Review as DBReview,
     Tv as DBTv,
+    t_tv_created_by,
     t_tv_tv_genre,
     t_user_watched_episode,
 )
@@ -124,16 +125,26 @@ class TvCatalogueRepository:
                 .join(DBKeyword, DBKeyword.id == DBMediaKeyword.keyword_id)
                 .where(DBMediaKeyword.tv_id.is_not(None), func.lower(DBKeyword.name).in_(ROMANCE_KEYWORDS))
             ))
+            keywords = dict(session.execute(
+                select(DBMediaKeyword.tv_id, func.array_agg(distinct(DBMediaKeyword.keyword_id)))
+                .where(DBMediaKeyword.tv_id.is_not(None)).group_by(DBMediaKeyword.tv_id)
+            ).all())
+            creators = dict(session.execute(
+                select(t_tv_created_by.c.tv_id, func.array_agg(distinct(t_tv_created_by.c.person_id)))
+                .group_by(t_tv_created_by.c.tv_id)
+            ).all())
             rows = session.execute(
                 select(DBTv.id, DBTv.name, DBTv.poster_path, DBTv.popularity,
                        cast(extract("year", DBTv.first_air_date), Integer), DBTv.adult,
-                       DBTv.vote_count)
+                       DBTv.vote_count, DBTv.original_language, DBTv.number_of_seasons)
             ).all()
         return {
             tv_id: TvItem(id=tv_id, name=name, poster_path=poster_path, popularity=popularity or 0.0,
                           first_air_year=year, genres=list(genres[tv_id]),
                           actor_ids=list(actors.get(tv_id) or []), adult=bool(adult), vote_count=vote_count or 0,
-                          romance=tv_id in romance)
-            for tv_id, name, poster_path, popularity, year, adult, vote_count in rows
+                          romance=tv_id in romance, keyword_ids=list(keywords.get(tv_id) or []),
+                          creator_ids=list(creators.get(tv_id) or []), original_language=language,
+                          number_of_seasons=seasons)
+            for tv_id, name, poster_path, popularity, year, adult, vote_count, language, seasons in rows
             if tv_id in genres
         }

@@ -55,6 +55,7 @@ class ChatCriteria(BaseModel):
     no_animation: bool = False                # « pas un dessin animé », « un vrai film » (règle fixe)
     in_cinema: bool = False                   # « au cinéma » : pas de filtre de disponibilité en streaming
     popular: bool = False                     # « les plus connus », « cultes » : la popularité passe en premier
+    media_type: Literal["movie", "tv"] = "movie"   # « une série », « des saisons » -> "tv" (règle fixe)
 
     @property
     def genre_ids(self) -> List[int]:
@@ -107,6 +108,8 @@ class ChatMovie(BaseModel):
     release_year: Optional[int] = None
     runtime: Optional[int] = None
     reasons: List[str] = Field(default_factory=list)
+    media_type: Literal["movie", "tv"] = "movie"
+    seasons: Optional[int] = None   # séries : nombre de saisons
 
 
 class ChatRecommendationResponse(BaseModel):

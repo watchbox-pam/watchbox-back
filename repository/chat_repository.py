@@ -10,6 +10,7 @@ from database.models import (
     MediaMediaProvider as DBMediaMediaProvider,
     Movie as DBMovie,
     Person as DBPerson,
+    Tv as DBTv,
     UserMediaProvider as DBUserMediaProvider,
 )
 from domain.interfaces.repositories.i_chat_repository import IChatRepository
@@ -139,3 +140,50 @@ class ChatRepository(IChatRepository):
                 )
             ).scalars()
             return True, set(movie_ids)
+
+    # ------------------------------------------------------------ séries
+    def resolve_tv_titles(self, titles: List[str]) -> Dict[str, Tuple[int, str]]:
+        result: Dict[str, Tuple[int, str]] = {}
+        if not titles:
+            return result
+        with SessionLocal() as session:
+            for title in titles:
+                row = session.execute(
+                    select(DBTv.id, DBTv.name)
+                    .where(or_(func.lower(DBTv.name) == title.lower(),
+                               func.lower(DBTv.original_name) == title.lower()))
+                    .order_by(DBTv.popularity.desc().nulls_last())
+                    .limit(1)
+                ).first()
+                if row is not None:
+                    result[title] = (row[0], row[1])
+        return result
+
+    def get_tv_overviews(self, tv_ids: List[int]) -> Dict[int, str]:
+        if not tv_ids:
+            return {}
+        with SessionLocal() as session:
+            return dict(session.execute(
+                select(DBTv.id, DBTv.overview)
+                .where(DBTv.id.in_(tv_ids), DBTv.overview.is_not(None), DBTv.overview != "")
+            ).all())
+
+    def get_streamable_tv_ids(self) -> Set[int]:
+        with SessionLocal() as session:
+            return set(session.execute(
+                select(DBMediaMediaProvider.tv_id).distinct()
+                .where(DBMediaMediaProvider.country == COUNTRY, DBMediaMediaProvider.tv_id.is_not(None))
+            ).scalars())
+
+    def get_available_tv_ids(self, user_id: str) -> Tuple[bool, Set[int]]:
+        with SessionLocal() as session:
+            provider_ids = list(session.execute(
+                select(DBUserMediaProvider.media_provider_id).where(DBUserMediaProvider.user_id == user_id)
+            ).scalars())
+            if not provider_ids:
+                return False, set()
+            return True, set(session.execute(
+                select(DBMediaMediaProvider.tv_id).distinct()
+                .where(DBMediaMediaProvider.media_provider_id.in_(provider_ids),
+                       DBMediaMediaProvider.country == COUNTRY, DBMediaMediaProvider.tv_id.is_not(None))
+            ).scalars())

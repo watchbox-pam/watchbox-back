@@ -63,10 +63,7 @@ class SeriesRecommendationService:
         signals = self.catalogue_repository.get_user_tv_signals(user_id)
         prefs = combine_tv_signals(signals)
         excluded = set(prefs) | set(signals.get("watching") or []) | set(exclude_ids or [])
-        if emotion == Emotion.NOSTALGIE:
-            year = self.today().year
-            self._success = success_scores((s.id, s.popularity, s.vote_count) for s in catalogue.values()
-                                           if is_old(s.first_air_year, year) and not EXCLUDED_GENRES & set(s.genres))
+        self.prepare(emotion, catalogue)
 
         candidates = [s for s in catalogue.values()
                       if s.id not in excluded and s.poster_path and (include_adult or not s.adult)
@@ -94,6 +91,13 @@ class SeriesRecommendationService:
                 for s in _diversify(picked, limit)]
 
     # ------------------------------------------------------------ émotions
+    def prepare(self, emotion: Emotion, catalogue: Dict[int, TvItem]) -> None:
+        """Nostalgie : calcule le succès des séries anciennes (à appeler avant matches / emotion_score)."""
+        if emotion == Emotion.NOSTALGIE:
+            year = self.today().year
+            self._success = success_scores((s.id, s.popularity, s.vote_count) for s in catalogue.values()
+                                           if is_old(s.first_air_year, year) and not EXCLUDED_GENRES & set(s.genres))
+
     def matches(self, series: TvItem, emotion: Emotion) -> bool:
         rule = TV_EMOTIONS[emotion]
         genres = set(series.genres)

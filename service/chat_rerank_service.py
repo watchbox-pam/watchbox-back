@@ -20,9 +20,9 @@ REASON_MAX_CHARS = 140
 MIN_VALID = 3   # en dessous, la réponse du LLM est jugée inutilisable
 
 SYSTEM_PROMPT = """Tu es l'assistant cinéma de WatchBox. On te donne la demande d'un utilisateur et une liste
-de films candidats (id, titre, année, genres, résumé), déjà classés selon ses goûts.
+de films ou de séries candidats (id, titre, année, genres, résumé), déjà classés selon ses goûts.
 
-Choisis les 5 films qui correspondent le mieux à la demande, en t'appuyant sur les résumés.
+Choisis les 5 titres qui correspondent le mieux à la demande, en t'appuyant sur les résumés.
 - Choisis uniquement des id présents dans la liste, sans doublon.
 - À pertinence égale, préfère les films placés en haut de la liste.
 - Pour chaque film, écris une raison en français, tutoiement, 15 mots maximum, qui relie le film
@@ -69,7 +69,7 @@ def _short(text: str, limit: int) -> str:
 
 
 def build_prompt(message: str, candidates: List[RerankCandidate]) -> str:
-    lines = [f"Demande : {message.strip()}", "", "Films candidats :"]
+    lines = [f"Demande : {message.strip()}", "", "Candidats :"]
     for c in candidates:
         genres = ", ".join(c.genres) or "?"
         year = c.year or "?"

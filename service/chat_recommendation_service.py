@@ -49,7 +49,7 @@ NOVELTY_WEIGHTS = {
 POPULAR_WEIGHTS = (0.15, 0.10, 0.25, 0.50)   # « les plus connus » : la popularité d'abord
 SIMILARITY = {"keyword": 1.0, "genre": 0.5, "actor": 2.0, "director": 4.0}
 
-OFF_TOPIC_REPLY = ("Je suis là pour t'aider à choisir un film. Dis-moi par exemple l'ambiance que tu cherches, "
+OFF_TOPIC_REPLY = ("Je suis là pour t'aider à choisir un film ou une série. Dis-moi par exemple l'ambiance que tu cherches, "
                    "un acteur, une époque ou un film que tu as aimé.")
 # Phrases d'ambiance (dernier recours) : plusieurs formulations qui alternent
 EMOTION_REASONS = {
@@ -149,6 +149,7 @@ class ChatRecommendationService:
         recommendation_repository: IRecommendationRepository,
         ml_provider: Callable = get_ml,
         rerank_service: Optional[ChatRerankService] = None,
+        series_service=None,
     ):
         self.criteria_service = criteria_service
         self.taste_service = taste_service
@@ -157,6 +158,7 @@ class ChatRecommendationService:
         self.recommendation_repository = recommendation_repository
         self.ml_provider = ml_provider
         self.rerank_service = rerank_service
+        self.series_service = series_service   # ChatSeriesService : demandes de séries
 
     # ---------------------------------------------------------------- API
     def recommend(self, user_id: str, message: str, history: List[ChatMessage] | None = None,
@@ -166,6 +168,9 @@ class ChatRecommendationService:
         if criteria.off_topic:
             return ChatRecommendationResponse(reply=OFF_TOPIC_REPLY, criteria=criteria,
                                               duration_ms=int((time.perf_counter() - started) * 1000))
+        if criteria.media_type == "tv" and self.series_service:
+            return self.series_service.recommend(user_id, message, criteria, include_adult,
+                                                 lambda: int((time.perf_counter() - started) * 1000))
 
         catalogue = self._catalogue(include_adult)
         by_id = {m.id: m for m in catalogue}

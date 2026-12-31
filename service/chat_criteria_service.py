@@ -63,6 +63,10 @@ EMOTION_CUES = [
     ("nostalgie", r"nostalg|enfance|souvenir|madeleine"),
 ]
 
+# « une série », « des saisons », « à binge-watcher » : le chat cherche des séries
+SERIES_CUES = r"\bseries?\b|\bsaisons?\b|\bepisodes?\b|sitcom|feuilleton|binge|mini.?serie"
+MOVIE_CUES = r"\bfilms?\b|long.?metrage|\bcine(ma)?\b"
+
 IN_CINEMA_CUES = r"au cinema|en salle|au cine\b|sortie.? (au )?cinema|a l.affiche"
 POPULAR_CUES = r"plus connus?|populaires?|cultes?|incontournables?|tout le monde (a|connait)|les plus vus|gros succes|blockbuster"
 
@@ -182,10 +186,20 @@ def parse_runtime(text: str) -> tuple[Optional[int], bool]:
     return None, False
 
 
-def sanitize(raw: dict, current_year: int, request_text: str = "") -> ChatCriteria:
+def media_type_of(text: str, latest: str) -> str:
+    """Le dernier message tranche (« et en film ? ») ; sinon le reste de la conversation."""
+    if _has(SERIES_CUES, latest):
+        return "tv"
+    if _has(MOVIE_CUES, latest):
+        return "movie"
+    return "tv" if _has(SERIES_CUES, text) and not _has(MOVIE_CUES, text) else "movie"
+
+
+def sanitize(raw: dict, current_year: int, request_text: str = "", latest_text: Optional[str] = None) -> ChatCriteria:
     """Valide la sortie du LLM et la confronte à la demande (garde-fous déterministes)."""
     text = normalize(request_text)
     data = dict(raw)
+    data["media_type"] = media_type_of(text, normalize(latest_text if latest_text is not None else request_text))
 
     # Périodes : règles fixes d'abord, LLM seulement si la demande parle d'époque
     year_min, year_max, found = parse_years(text, current_year)
@@ -284,4 +298,4 @@ class ChatCriteriaService(IChatCriteriaService):
 
         raw = self.llm.chat_json(SYSTEM_PROMPT, user_text, CRITERIA_SCHEMA, schema_name="criteres", max_tokens=160)
         # Les garde-fous s'appliquent à toute la conversation (une précision complète la demande d'avant)
-        return sanitize(raw, datetime.date.today().year, " \n ".join(previous + [message]))
+        return sanitize(raw, datetime.date.today().year, " \n ".join(previous + [message]), latest_text=message)
