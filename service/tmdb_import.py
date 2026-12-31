@@ -64,6 +64,15 @@ def _date(value) -> Optional[date]:
         return None
 
 
+def _unique(items: Iterable[dict]) -> List[dict]:
+    """TMDB renvoie parfois deux fois le même genre ou mot-clé : un seul par id."""
+    seen: Dict[int, dict] = {}
+    for item in items:
+        if "id" in item:
+            seen.setdefault(item["id"], {"id": item["id"], "name": item.get("name") or str(item["id"])})
+    return list(seen.values())
+
+
 def _gender(value) -> Optional[int]:
     return value if value in VALID_GENDERS else None
 
@@ -139,9 +148,8 @@ def movie_rows(data: dict) -> MediaRows:
         "video": bool(data.get("video")),
         "infos_complete": True,
     })
-    rows.genres = [{"id": g["id"], "name": g["name"]} for g in data.get("genres") or [] if "id" in g]
-    rows.keywords = [{"id": k["id"], "name": k["name"]}
-                     for k in (data.get("keywords") or {}).get("keywords") or [] if "id" in k]
+    rows.genres = _unique(data.get("genres") or [])
+    rows.keywords = _unique((data.get("keywords") or {}).get("keywords") or [])
     credits = data.get("credits") or {}
     for c in sorted(credits.get("cast") or [], key=lambda c: c.get("order", 999))[:CAST_LIMIT]:
         rows.people[c["id"]] = _person(c)
@@ -186,10 +194,9 @@ def tv_rows(data: dict) -> MediaRows:
         "vote_count": data.get("vote_count"),
         "infos_complete": True,
     })
-    rows.genres = [{"id": g["id"], "name": g["name"]} for g in data.get("genres") or [] if "id" in g]
+    rows.genres = _unique(data.get("genres") or [])
     # Les séries rangent leurs mots-clés sous « results » (les films sous « keywords »)
-    rows.keywords = [{"id": k["id"], "name": k["name"]}
-                     for k in (data.get("keywords") or {}).get("results") or [] if "id" in k]
+    rows.keywords = _unique((data.get("keywords") or {}).get("results") or [])
     cast = (data.get("aggregate_credits") or {}).get("cast") or []
     for c in sorted(cast, key=lambda c: c.get("order", 999))[:CAST_LIMIT]:
         roles = c.get("roles") or [{}]

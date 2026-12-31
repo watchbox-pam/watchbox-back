@@ -85,3 +85,14 @@ def test_is_usable_requires_poster_and_overview():
     assert is_usable(MOVIE)
     assert not is_usable({**MOVIE, "poster_path": None})
     assert not is_usable({**MOVIE, "overview": "  "})
+
+
+def test_duplicate_genres_and_keywords_are_merged():
+    rows = tv_rows({
+        "id": 34768, "name": "S", "overview": "R", "poster_path": "/p.jpg",
+        "genres": [{"id": 16, "name": "Animation"}, {"id": 10759, "name": "Action & Adventure"},
+                   {"id": 10759, "name": "Action & Adventure"}],
+        "keywords": {"results": [{"id": 1, "name": "a"}, {"id": 1, "name": "a"}]},
+    })
+    assert [g["id"] for g in rows.genres] == [16, 10759]
+    assert [k["id"] for k in rows.keywords] == [1]
