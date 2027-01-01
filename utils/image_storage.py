@@ -79,6 +79,7 @@ class ImageStorage:
         self.root = (root or media_root()).resolve()
 
     def save(self, user_id: str, kind: ImageKind, webp: bytes) -> str:
+        user_id = str(user_id)
         relative = f"users/{user_id}/{kind.name}-{uuid.uuid4().hex[:12]}.webp"
         target = self.root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +90,7 @@ class ImageStorage:
 
     def delete(self, user_id: str, relative: Optional[str]) -> None:
         """Supprime une ancienne image de CET utilisateur (jamais default.png ni un autre dossier)."""
+        user_id = str(user_id)
         if not relative or not relative.startswith(f"users/{user_id}/"):
             return
         target = (self.root / relative).resolve()

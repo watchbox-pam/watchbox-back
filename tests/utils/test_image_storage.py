@@ -72,3 +72,16 @@ def test_ne_supprime_pas_les_fichiers_d_un_autre_utilisateur(tmp_path):
     storage.delete("u1", other)
     storage.delete("u1", "users/u1/../u2/" + other.split("/")[-1])
     assert (tmp_path / other).exists()
+
+
+def test_identifiant_uuid_comme_le_renvoie_l_authentification(tmp_path):
+    import uuid
+    user = uuid.uuid4()
+    repo = FakeRepo()
+    service = UserImageService(repo, ImageStorage(tmp_path))
+    first = service.upload(user, "banner", image_bytes())
+    second = service.upload(user, "banner", image_bytes())   # remplace : supprime la première
+    assert second.startswith(f"users/{user}/banner-")
+    assert not (tmp_path / first).exists() and (tmp_path / second).exists()
+    service.remove(user, "banner")
+    assert not (tmp_path / second).exists()
