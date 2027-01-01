@@ -180,3 +180,6 @@ package-lock.json
 yarn.lock
 
 ml_model.pkl
+
+# Photos de profil et bannières envoyées par les utilisateurs (MEDIA_ROOT par défaut)
+media/

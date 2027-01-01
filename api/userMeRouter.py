@@ -1,6 +1,6 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from api.auth.verify_auth_token import check_jwt_token, get_adult_content
@@ -12,6 +12,9 @@ from repository.provider_repository import ProviderRepository
 from repository.user_provider_repository import UserProviderRepository
 from service.onboarding_movie_service import OnboardingMovieService
 from service.user_provider_service import UserProviderService
+from repository.user_image_repository import UserImageRepository
+from service.user_image_service import UserImageService
+from utils.image_storage import MAX_UPLOAD_BYTES, ImageStorage, InvalidImageError
 
 user_me_router = APIRouter(prefix="/users/me", tags=["Users"])
 
@@ -86,3 +89,55 @@ def get_my_onboarding_movies(
     en priorité disponibles sur les plateformes de l'utilisateur. Liste vide possible.
     """
     return service.get_onboarding_movies(user_id, count, include_adult)
+
+
+# ------------------------------------------------------------ photo de profil et bannière
+def get_user_image_service() -> UserImageService:
+    return UserImageService(UserImageRepository(), ImageStorage())
+
+
+def _read_upload(file: UploadFile) -> bytes:
+    data = file.file.read(MAX_UPLOAD_BYTES + 1)   # on ne lit jamais plus que la limite
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="L'image est trop lourde (10 Mo maximum).")
+    return data
+
+
+def _upload(kind: str, file: UploadFile, user_id: str, service: UserImageService) -> dict:
+    try:
+        path = service.upload(user_id, kind, _read_upload(file))
+    except InvalidImageError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return {"path": path}
+
+
+@user_me_router.put("/picture")
+def upload_my_picture(
+    file: UploadFile = File(...),
+    user_id: str = Depends(check_jwt_token),
+    service: UserImageService = Depends(get_user_image_service)
+):
+    """Photo de profil : recadrée en carré 400 x 400, WebP. Renvoie le chemin à préfixer par /media/."""
+    return _upload("avatar", file, user_id, service)
+
+
+@user_me_router.put("/banner")
+def upload_my_banner(
+    file: UploadFile = File(...),
+    user_id: str = Depends(check_jwt_token),
+    service: UserImageService = Depends(get_user_image_service)
+):
+    """Bannière : recadrée en 1500 x 500, WebP."""
+    return _upload("banner", file, user_id, service)
+
+
+@user_me_router.delete("/picture", status_code=204)
+def delete_my_picture(user_id: str = Depends(check_jwt_token),
+                      service: UserImageService = Depends(get_user_image_service)):
+    service.remove(user_id, "avatar")
+
+
+@user_me_router.delete("/banner", status_code=204)
+def delete_my_banner(user_id: str = Depends(check_jwt_token),
+                     service: UserImageService = Depends(get_user_image_service)):
+    service.remove(user_id, "banner")

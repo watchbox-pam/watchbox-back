@@ -6,6 +6,8 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Depends
 from fastapi.applications import AppType
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from utils.image_storage import media_root
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from api.SearchRouter import search_router
@@ -104,4 +106,8 @@ def initServer(app: FastAPI) -> AppType:
     app.include_router(provider_router, dependencies=[Depends(check_jwt_token)])
     app.include_router(swipe_router, dependencies=[Depends(check_jwt_token)])
     app.include_router(quiz_router, dependencies=[Depends(check_jwt_token)])
+    # Photos de profil et bannières (fichiers WebP redimensionnés, noms aléatoires)
+    root = media_root()
+    root.mkdir(parents=True, exist_ok=True)
+    app.mount("/media", StaticFiles(directory=root), name="media")
     return app
